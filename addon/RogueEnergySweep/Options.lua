@@ -167,7 +167,7 @@ local function Dropdown(label,items,current,fn,description,localOnly,disabled)
             end)
         end
     end)
-    d.resDescription=description
+    d.resDescription=description; d.resLabel=label
     if d.Arrow then d.Arrow:Show() end
     y=y+33
     return d
@@ -438,7 +438,7 @@ local function Planning()
                     else summary=summary.." | "..(timing=="control" and "Before control expires" or timing=="custom" and "Custom window" or "Next GCD") end
                     Text(summary,12,y,W-12,MUTED); y=y+23
                     if folds[key] and not overridden then
-                        Dropdown("Indicator",relationModes,mode,function(v) C.SetLocal(sid,tid,v) end)
+                        Dropdown("Follow-up indicator",relationModes,mode,function(v) C.SetLocal(sid,tid,v) end)
                         local timings={{"gcd","Next global cooldown"},{"custom","Custom window"}}
                         if supported then table.insert(timings,2,{"control","Before control expires"}) end
                         Dropdown("Timing",timings,timing,function(v) C.SetTiming(sid,tid,v,seconds or 1) end)
@@ -460,7 +460,7 @@ local function Planning()
                 local valid=false; for _,e in ipairs(targets) do if draft.target==e[1] then valid=true end end
                 if not valid then draft.target=targets[1] and targets[1][1] or nil end
                 Dropdown("Follow with",targets,draft.target,function(v) draft.target=v end,nil,true)
-                Dropdown("Indicator",relationModes,draft.mode or "opportunity",function(v) draft.mode=v end,nil,true)
+                Dropdown("New combination indicator",relationModes,draft.mode or "opportunity",function(v) draft.mode=v end,nil,true)
                 Link("Add combination",function()
                     if not draft.target then api.say("Choose an available follow-up ability."); return end
                     Commit(function()
@@ -480,7 +480,7 @@ local function Planning()
             Text((byID[id] and byID[id].name or ("Spell "..id.." (not on bars)")).." - "..(mode=="warning" and "Reserve energy" or "Show opportunity"),0,y+5,W-90,WHITE)
             Button("Remove",W-84,y,84,function() Commit(function() C.SetGlobal(id,"off") end,true) end)
             y=y+30
-            if byID[id] then Dropdown("Indicator",relationModes,mode,function(v) C.SetGlobal(id,v) end) end
+            if byID[id] then Dropdown("Reservation indicator",relationModes,mode,function(v) C.SetGlobal(id,v) end) end
         end
         if globalCount==0 then Paragraph("No reservations configured. Add Kick to protect your next interrupt.") end
         if globalCount<3 and #entries>0 then
@@ -490,7 +490,7 @@ local function Planning()
                 local valid=false; for _,e in ipairs(choices) do if draft.reserve==e[1] then valid=true end end
                 if not valid then draft.reserve=kick or (choices[1] and choices[1][1]) end
                 Dropdown("Ability",choices,draft.reserve,function(v) draft.reserve=v end,nil,true)
-                Dropdown("Indicator",relationModes,draft.globalMode or "warning",function(v) draft.globalMode=v end,nil,true)
+                Dropdown("New reservation indicator",relationModes,draft.globalMode or "warning",function(v) draft.globalMode=v end,nil,true)
                 Link("Add reservation",function()
                     if not draft.reserve then return end
                     Commit(function() if C.SetGlobal(draft.reserve,draft.globalMode or "warning") then folds.planReserve=false; draft.reserve=nil end end,true)

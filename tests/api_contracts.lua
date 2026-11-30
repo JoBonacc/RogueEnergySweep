@@ -807,8 +807,8 @@ end)()
         for i=#widgets,1,-1 do local w=widgets[i]; if w.shown and w.SetTextArgs and w.SetTextArgs[1]==label and w.scripts.OnClick then w:Click(); return true end end
         error("no visible control: "..label)
     end
-    local function Choose(label)
-        for i=#widgets,1,-1 do local w=widgets[i]; if w.shown and w.menuItems then
+    local function Choose(label,control)
+        for i=#widgets,1,-1 do local w=widgets[i]; if w.shown and w.menuItems and (not control or w.resLabel==control) then
             for _,item in ipairs(w.menuItems) do if item.label==label then item.choose(); return true end end
         end end
         error("no visible dropdown choice: "..label)
@@ -825,11 +825,12 @@ end)()
     assert(options.Open("planning","global")); assert(options.Open("planning","rules"))
     -- Exercise actual add/edit/remove relationship controls, not just page rendering.
     db2.chains.template="custom"; db2.chains.rules={}; db2.chains.globalFollow={}
+    chains.Init(db2); chains.Sync({cb1,cb2},100)
     assert(options.Open("planning","rules"))
-    assert(Choose("Sinister Strike (45)")); assert(Choose("Backstab (60)"))
+    assert(Choose("Sinister Strike (45)","After using")); assert(Choose("Backstab (60)","Follow with"))
     assert(Click("Add combination"))
     local configured=chains.OptionsRule(1); assert(#configured.follow==1 and configured.follow[1]==2)
-    assert(Click("Edit")); assert(Choose("Warn when unaffordable")); assert(chains.OptionsRule(1).conditions[2]=="warning")
+    assert(Click("Edit")); assert(Choose("Warn when unaffordable","Follow-up indicator")); assert(chains.OptionsRule(1).conditions[2]=="warning")
     assert(Choose("Custom window")); assert(select(1,chains.OptionsTiming(1,2))=="custom")
     assert(Click("Remove")); assert(#chains.OptionsRule(1).follow==0)
     assert(options.Open("planning","global")); assert(Click("Add reservation")); assert(next(db2.chains.globalFollow)~=nil)
