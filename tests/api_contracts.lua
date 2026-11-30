@@ -768,6 +768,13 @@ end)()
         function w:GetStringHeight() return 16 end
         function w:GetChecked() return self.SetCheckedArgs and self.SetCheckedArgs[1] end
         function w:Click() if self.scripts.OnClick then self.scripts.OnClick(self) end end
+        function w:SetupMenu(generator)
+            self.menuItems={}
+            generator(self,{CreateRadio=function(_,label,selected,choose) self.menuItems[#self.menuItems+1]={label=label,selected=selected,choose=choose} end,SetScrollMode=function() end})
+        end
+        function w:IsMenuOpen() return self.menuOpen==true end
+        function w:CloseMenu() self.menuOpen=false end
+        function w:SetDefaultText() end
         function w:CreateTexture() return widget("Texture",nil,self) end
         function w:CreateFontString() return widget("FontString",nil,self) end
         return w
@@ -791,6 +798,7 @@ end)()
         filters=function() return {{id=1,name="Sinister Strike",tracked=true}} end,excluded=function() return false end,diagnostic=function() end,
         status=function() return "ok" end,profile=function() end,profiling=function() return false end,command=function() end,
         previewMake=function() return {} end,previewPaint=function() painted=painted+1 end,previewClear=function() end})
+    db2.tracker.enabled=true; db2.tracker.actionBars=true; db2.chains.enabled=true
     options.Register()
     for _,entry in ipairs({{"bars"},{"bars","appearance"},{"bars","behavior"},{"bars","ready"},{"bars","filters"},{"hud"},{"hud","abilities"},{"hud","position"},{"hud","appearance"},{"planning"},{"planning","rules"},{"planning","global"},{"planning","appearance"},{"planning","followappearance"},{"planning","templates"},{"advanced"},{"setup"}}) do
         assert(options.Open(entry[1],entry[2]),"failed page "..table.concat(entry,"/"))
@@ -799,14 +807,23 @@ end)()
         for i=#widgets,1,-1 do local w=widgets[i]; if w.shown and w.SetTextArgs and w.SetTextArgs[1]==label and w.scripts.OnClick then w:Click(); return true end end
         error("no visible control: "..label)
     end
-    assert(options.Open("bars"))
-    assert(Click("Bottom bar")); assert(db2.mode=="bar" and applied>0)
-    db2.tracker.layout="arsenal"; assert(options.Open("hud"))
-    assert(Click("* Cast counts")); assert(db2.tracker.layout=="arsenal")
+    local function Choose(label)
+        for i=#widgets,1,-1 do local w=widgets[i]; if w.shown and w.menuItems then
+            for _,item in ipairs(w.menuItems) do if item.label==label then item.choose(); return true end end
+        end end
+        error("no visible dropdown choice: "..label)
+    end
+    assert(options.Open("overview"))
+    db2.tracker.actionBars=true; assert(options.Open("bars"))
+    assert(Choose("Bottom bar")); assert(db2.mode=="bar" and applied>0)
+    assert(Choose("Soft flash")); assert(db2.readyEffect=="softflash")
+    db2.tracker.enabled=true; db2.tracker.layout="arsenal"; assert(options.Open("hud"))
+    assert(Choose("Available casts")); assert(db2.tracker.layout=="arsenal")
     for _,layout in ipairs({"arsenal","segments","staircase","lights","arc","dial","bars","rings","icons","freeform"}) do
         db2.tracker.layout=layout; assert(options.Open("hud")); assert(options.Open("hud","appearance")); assert(options.Open("hud","position"))
     end
     assert(options.Open("planning","global")); assert(options.Open("planning","rules"))
+    assert(options.Open("planning","appearance")); assert(options.Open("planning","followappearance"))
     -- Repeated visits must reuse controls, not allocate indefinitely.
     local count=#widgets
     for i=1,3 do assert(options.Open("planning","rules")); assert(options.Open("bars")); assert(options.Open("hud")) end

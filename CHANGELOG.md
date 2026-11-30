@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.27.0
+- Redesign the normal settings UI around an overview and three independently enabled features. Native dropdowns replace exclusive choice button grids; compact sliders and expandable sections reduce visual density.
+- Ability planning lists configured follow-ups and reservations with explicit Add/Edit/Remove controls, preserving local/global modes, timing, templates and appearance options. HUD display types group all existing layouts.
+- Automatically animate the indicator preview; retain pause, manual preview controls and action-bar demo. Keep diagnostic and legacy panels for compatibility. No changes to gameplay prediction or saved preference schema.
+
 ## v0.26.0
 - Native cooldown-window gating for action-button follow-up opportunities and warnings (including global Kick reservations), enabled by default and independently configurable. Refresh visible gates at 10 Hz even when energy is unchanged. Never extract protected cooldown values; suppress predictions on a rejected native call.
 - Retain the existing fixed energy budgets and energy-only repeat/Arsenal semantics. No changes to regeneration or transaction models.
