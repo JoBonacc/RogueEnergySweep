@@ -474,6 +474,7 @@ local function Planning()
     Paragraph(c.repeatCount=="additional" and "The first cast is represented by the energy indicator; one full pip means you can cast again." or "One full pip represents each affordable cast, including the first.")
     for i=1,(c.repeatCount=="additional" and 2 or 3) do Rect((i-1)*18,y,14,14,.75,.53,1,i==(c.repeatCount=="additional" and 2 or 3) and .35 or 1) end; y=y+21
     Link("Configure repeat pips and follow-ups",function() Go("planning","rules") end)
+    Check("Respect follow-up cooldowns",c.followCooldowns~=false,function(v) c.followCooldowns=v end,"Only show opportunities and warnings if the follow-up ability will be off cooldown within its selected window. Independent of the action-bar cooldown setting.")
     Section("Reserve energy for Kick","Warn when another affordable action would leave too little energy for your next interrupt.")
     if kick then
         local id=kick.id
@@ -485,7 +486,7 @@ local function Planning()
     Link("Pip appearance and ability colors",function() Go("planning","appearance") end)
     Link("Separate follow-up pip appearance",function() Go("planning","followappearance") end)
     Link("Starting templates",function() Go("planning","templates") end)
-    Paragraph("Predictions are energy-only, not guarantees of cooldown, combo-point or positional eligibility.")
+    Paragraph("Follow-up cooldown gating uses the selected window, not additional regeneration from waiting. Consecutive-use pips and the Arsenal HUD remain energy-only. Predictions do not guarantee target, combo-point or positional eligibility.")
 end
 local function Advanced()
     local d=DB(); local c=d.chains

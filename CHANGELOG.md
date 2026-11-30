@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.26.0
+- Native cooldown-window gating for action-button follow-up opportunities and warnings (including global Kick reservations), enabled by default and independently configurable. Refresh visible gates at 10 Hz even when energy is unchanged. Never extract protected cooldown values; suppress predictions on a rejected native call.
+- Retain the existing fixed energy budgets and energy-only repeat/Arsenal semantics. No changes to regeneration or transaction models.
+
 ## v0.25.0
 - Migrate saved settings forward across explicit learned Classic spell-rank families, including follow-up targets and HUD selections. Higher-rank explicit settings win conflicts.
 - Honor required-aura cost rows; withhold ambiguous, protected or unsupported percentage/per-second costs instead of guessing.

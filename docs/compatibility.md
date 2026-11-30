@@ -82,3 +82,6 @@ User v0.24.0 trace: energy secret both in/out of combat; max=100 and target comb
 
 ## v0.25.0
 Build 71139 v0.24.1 recording: cooldown duration and GCD timing become secret in addon combat context (29515 valid GCD probe, 61304 absent); isActive and event-scoped isOnGCD readable; Gouge aura query nil with secrecy predicate true. No numerical timer fallback added. Conditional multi-row costs not verified live: conservative omission, not speculative summation. New rank migration, layout allocation, and cost handling need live regression testing.
+
+## v0.26.0
+User confirmed the v0.25.0 Kick visual diagnostic's 3.5s, 1s, and zero-second native tiles appeared at the expected times in combat; all native calls accepted. Integrated follow-up gates use the same duration-object curve path with independent energy alpha. This is not a claim of numerical cooldown access or verification of every spell. Integration requires live regression testing.

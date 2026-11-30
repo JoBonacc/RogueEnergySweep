@@ -1,4 +1,4 @@
--- Rogue Energy Sweep 0.25.0 (WoW Forever)
+-- Rogue Energy Sweep 0.26.0 (WoW Forever)
 -- Action discovery and energy curve approach adapted from Rogue Energy Need 0.2.1
 -- by Vryllak / Rogue Energy Need contributors (MIT; see LICENSE).
 local ADDON_NAME, ns = ...
@@ -1396,7 +1396,7 @@ local function Status()
             if record.mode == "perimeter" then perimeter = perimeter + 1 end
         end
     end
-    Say(string.format("v0.25.0 | %d energy buttons | %d radial-capable | %d radial / %d bar active", count, native, radial, bar))
+    Say(string.format("v0.26.0 | %d energy buttons | %d radial-capable | %d radial / %d bar active", count, native, radial, bar))
     Say(string.format("%d rising / %d perimeter active",rising,perimeter))
     Say("source: " .. lastSource .. " | max energy used: " .. lastMaxEnergy .. " | mode: " .. DB.mode .. " | progress: " .. DB.progress)
     Say("actual progress: "..ProgressSummary())
@@ -1448,7 +1448,7 @@ local function DiagnosticReport()
         for _,record in ipairs(records) do if record.cost and record.cost>0 and record.fillEffectActual~=DB.fillEffect then fillFallback=fillFallback+1 end end
     end
     local lines={
-        "Rogue Energy Sweep v0.25.0 diagnostic report",
+        "Rogue Energy Sweep v0.26.0 diagnostic report",
         "Client build: "..tostring(ClientBuild() or "unknown").." | interface: "..tostring(interface or "unknown").." ("..state..")",
         "Reviewed baseline: "..KNOWN_BUILD.." | complete live checklist: "..tostring(LAST_TESTED_BUILD or "not recorded"),
         "Bar addons detected: "..(#providers>0 and table.concat(providers,", ") or "none of the three known providers"),
@@ -2148,6 +2148,14 @@ if Options then Options.Configure({
 }) end
 
 local events = CreateFrame("Frame")
+-- Cooldown windows can cross their threshold even at full energy, without
+-- a power or cooldown event. Refresh only existing visible pip gates.
+local chainCooldownElapsed=0
+events:SetScript("OnUpdate",function(_,dt)
+    if not DB or not DB.enabled or demo or not DB.chains or not DB.chains.enabled or not DB.chains.followCooldowns then chainCooldownElapsed=0; return end
+    chainCooldownElapsed=chainCooldownElapsed+dt
+    if chainCooldownElapsed>=.10 then chainCooldownElapsed=0; if Chains then Chains.RefreshCooldowns() end end
+end)
 for _, event in ipairs({"ADDON_LOADED","PLAYER_ENTERING_WORLD","PLAYER_REGEN_DISABLED","PLAYER_REGEN_ENABLED",
     "ACTIONBAR_SLOT_CHANGED","ACTIONBAR_PAGE_CHANGED","SPELLS_CHANGED","PLAYER_EQUIPMENT_CHANGED",
     "PLAYER_TALENT_UPDATE","ACTIVE_TALENT_GROUP_CHANGED","TRAIT_CONFIG_UPDATED","TRAIT_CONFIG_LIST_UPDATED","ACTIVE_COMBAT_CONFIG_CHANGED","UPDATE_SHAPESHIFT_FORM","UPDATE_STEALTH","PLAYER_TARGET_CHANGED","COMBO_TARGET_CHANGED","UNIT_COMBO_POINTS","SPELL_UPDATE_COOLDOWN","ACTIONBAR_UPDATE_COOLDOWN","SPELL_UPDATE_CHARGES","SPELL_UPDATE_USABLE"}) do
@@ -2169,7 +2177,7 @@ events:SetScript("OnEvent", function(_, event, ...)
     elseif event=="SPELL_UPDATE_USABLE" then
         if DB.enabled and READY_ONESHOT[DB.readyEffect] then RequestUpdate() end
     elseif event=="SPELL_UPDATE_COOLDOWN" or event=="ACTIONBAR_UPDATE_COOLDOWN" or event=="SPELL_UPDATE_CHARGES" then
-        if DB.enabled and DB.hideCooldowns then RequestUpdate() end
+        if DB.enabled and (DB.hideCooldowns or (DB.chains and DB.chains.enabled and DB.chains.followCooldowns)) then RequestUpdate() end
     elseif event=="PLAYER_TARGET_CHANGED" or event=="COMBO_TARGET_CHANGED" or event=="UNIT_COMBO_POINTS" then
         if DB.enabled and (DB.finisherComboOnly or (DB.chains and DB.chains.enabled)) then RequestUpdate() end
     elseif event == "UNIT_POWER_FREQUENT" or event == "UNIT_POWER_UPDATE" then

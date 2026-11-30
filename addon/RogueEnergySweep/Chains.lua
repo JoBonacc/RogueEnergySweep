@@ -5,6 +5,9 @@ local api,db,cfg,maxEnergy= nil,nil,nil,100
 local catalog,ordered,tracked,curves,samples={},{},{},{},{}
 local panel,refresh,signature
 local pendingLayout=false
+local cooldownCurves,cooldownSamples={},{}
+local hasCooldownPips=false
+local cooldownError="none"
 local errorText="none"
 local gougeRank,comboPoints,hasKidney=nil,nil,false
 local talentDirty=true
@@ -35,6 +38,7 @@ local function Normalize(c)
     f.inactiveOpacity=number(f.inactiveOpacity,c.inactiveOpacity,0,1); f.offset=number(f.offset,c.offset,-24,24)
     c.followStyle=f
     c.controlMargin=number(c.controlMargin,.5,0,2)
+    c.followCooldowns=c.followCooldowns~=false
     c.maxPips=math.floor(number(c.maxPips,4,1,6))
     c.rules=type(c.rules)=="table" and c.rules or {}; c.colors=type(c.colors)=="table" and c.colors or {}
     c.globalFollow=type(c.globalFollow)=="table" and c.globalFollow or {}
@@ -45,7 +49,7 @@ local function Normalize(c)
     return c
 end
 function C.Configure(a) api=a end
-function C.Init(d) db=d; d.chains=Normalize(d.chains); cfg=d.chains; signature=nil; catalog={}; ordered={}; gougeRank=nil; comboPoints=nil; hasKidney=false; talentDirty=true; pendingLayout=false end
+function C.Init(d) db=d; d.chains=Normalize(d.chains); cfg=d.chains; signature=nil; catalog={}; ordered={}; gougeRank=nil; comboPoints=nil; hasKidney=false; talentDirty=true; pendingLayout=false; cooldownCurves={}; cooldownSamples={}; hasCooldownPips=false; cooldownError="none" end
 local function RepeatThreshold(cost,n,regen)
     return cost+(n-1)*math.max(0,cost-regen)
 end
@@ -287,7 +291,10 @@ local function Curve(lo,hi,partial)
     return curves[key] or nil,key
 end
 local function NewPip(parent)
-    local f=CreateFrame("Frame",nil,parent); f:EnableMouse(false)
+    -- An independent parent alpha gates the entire pip, including its
+    -- inactive texture and outline. The child retains energy/warning alpha.
+    local gate=CreateFrame("Frame",nil,parent); gate:EnableMouse(false); gate:SetAllPoints(parent)
+    local f=CreateFrame("Frame",nil,gate); f:EnableMouse(false)
     local outline=f:CreateTexture(nil,"BACKGROUND",nil,-1); outline:Hide()
     local bg=f:CreateTexture(nil,"BACKGROUND"); bg:SetAllPoints(f)
     local bar=CreateFrame("StatusBar",nil,f); bar:EnableMouse(false); bar:SetAllPoints(f)
@@ -301,7 +308,7 @@ local function NewPip(parent)
         end)
         if ok then pulse=group end
     end
-    return {frame=f,bg=bg,bar=bar,pulse=pulse,outline=outline}
+    return {frame=f,cooldownGate=gate,bg=bg,bar=bar,pulse=pulse,outline=outline}
 end
 local function StopPulse(p)
     if p.pulse and p.pulsing then p.pulse:Stop(); p.pulsing=false end
@@ -356,7 +363,7 @@ local function FollowDefinitions(entry,rule)
         -- Reserve a hidden native widget even when a dynamic control window
         -- is unavailable so combo changes in combat never need new frames.
         if possible or control then
-            defs[#defs+1]={lo=warning and entry.cost or 0,hi=threshold,partial=false,kind="follow",warning=warning,id=id,n=#defs+1,hidden=not possible}
+            defs[#defs+1]={lo=warning and entry.cost or 0,hi=threshold,partial=false,kind="follow",warning=warning,id=id,n=#defs+1,hidden=not possible,window=window}
             seen[id]=true
         end
     end
@@ -445,6 +452,10 @@ local function Setup(record,entry)
         p.bar:SetStatusBarTexture(texture)
         local color=GetColor(d.id); local light=style.brightness
         p.bar:SetStatusBarColor(color[1]+(1-color[1])*light,color[2]+(1-color[2])*light,color[3]+(1-color[3])*light,1)
+        p.cooldownID=cfg.followCooldowns and d.kind=="follow" and d.window and d.id or nil
+        p.cooldownWindow=p.cooldownID and d.window or nil
+        p.cooldownGate:SetAlpha(p.cooldownID and 0 or 1)
+        if p.cooldownID and not d.hidden then hasCooldownPips=true end
         p.disabled=d.hidden==true; p.warning=d.warning==true; p.hideInactive=cfg.hideInactive or style.inactiveOpacity==0
         if p.warning then
             p.curve,p.key=WarningCurve(d.lo,d.hi)
@@ -467,7 +478,7 @@ function C.Sync(records,max)
     for _,e in ipairs(ordered) do local k=ControlKind(e.id); if k=="kidney" then hasKidney=true elseif k=="gouge" then hasGouge=true end end
     if hasGouge and talentDirty then gougeRank=ReadGougeRank(); talentDirty=gougeRank==nil end
     comboPoints=hasKidney and ReadCombo() or nil
-    local bits={tostring(cfg.enabled),tostring(cfg.repeatEnabled),cfg.repeatCount,cfg.placement,cfg.align,cfg.repeatShape,cfg.outline,cfg.brightness,cfg.inactiveOpacity,cfg.template,tostring(cfg.fraction),tostring(cfg.hideInactive),tostring(cfg.pulseWarnings),cfg.size,cfg.spacing,cfg.opacity,cfg.offset,cfg.regen,cfg.maxPips,max,cfg.controlMargin,tostring(gougeRank),tostring(comboPoints)}
+    local bits={tostring(cfg.enabled),tostring(cfg.repeatEnabled),cfg.repeatCount,cfg.placement,cfg.align,cfg.repeatShape,cfg.outline,cfg.brightness,cfg.inactiveOpacity,cfg.template,tostring(cfg.fraction),tostring(cfg.hideInactive),tostring(cfg.pulseWarnings),tostring(cfg.followCooldowns),cfg.size,cfg.spacing,cfg.opacity,cfg.offset,cfg.regen,cfg.maxPips,max,cfg.controlMargin,tostring(gougeRank),tostring(comboPoints)}
     local f=cfg.followStyle
     for _,v in ipairs({tostring(cfg.separateFollow),f.size,f.spacing,f.placement,f.align,f.shape,f.outline,f.brightness,f.inactiveOpacity,f.offset}) do bits[#bits+1]=v end
     for _,e in ipairs(ordered) do
@@ -481,7 +492,7 @@ function C.Sync(records,max)
     end
     local key=table.concat(bits,"|")
     if key~=signature or (pendingLayout and (not InCombatLockdown or not InCombatLockdown())) then
-        pendingLayout=false; signature=key; C.Hide(); curves={}; samples={}
+        pendingLayout=false; signature=key; C.Hide(); curves={}; samples={}; cooldownCurves={}; cooldownSamples={}; hasCooldownPips=false
         for _,r in pairs(tracked) do r.count=0 end
         if cfg.enabled then
             for _,r in ipairs(records) do
@@ -498,7 +509,54 @@ end
 function C.RefreshTiming(records,max)
     if cfg and cfg.enabled and hasKidney and ReadCombo()~=comboPoints then C.Sync(records,max) end
 end
-function C.Begin() samples={} end
+-- The diagnostic panel proved this exact native path in live combat on
+-- build 71139. No protected duration or alpha is read back or compared.
+local function CooldownSample(id,window)
+    local key=id..":"..window
+    local cached=cooldownSamples[key]
+    if cached then return cached.value,cached.ok end
+    local ok,value=pcall(function()
+        local curve=cooldownCurves[window]
+        if not curve then
+            curve=C_CurveUtil.CreateCurve()
+            if curve.SetType and Enum and Enum.LuaCurveType and Enum.LuaCurveType.Linear then curve:SetType(Enum.LuaCurveType.Linear) end
+            curve:AddPoint(0,1)
+            if window>0 then curve:AddPoint(window,1) end
+            curve:AddPoint(window+.01,0); curve:AddPoint(86400,0)
+            cooldownCurves[window]=curve
+        end
+        local duration=C_Spell.GetSpellCooldownDuration(id,true)
+        if not api.secret(duration) and duration==nil then error("cooldown duration unavailable") end
+        local alpha=duration:EvaluateRemainingDuration(curve)
+        if not api.secret(alpha) and api.safe(alpha)==nil then error("cooldown alpha unavailable") end
+        return alpha
+    end)
+    local result={ok=ok}
+    if ok then result.value=value else cooldownError="native cooldown query rejected" end
+    cooldownSamples[key]=result
+    return result.value,result.ok
+end
+local function ApplyFollowCooldown(p)
+    if not p.cooldownID then return end
+    local alpha,ok=CooldownSample(p.cooldownID,p.cooldownWindow)
+    if ok and pcall(p.cooldownGate.SetAlpha,p.cooldownGate,alpha) then return end
+    cooldownError="native follow-up cooldown unavailable"
+    -- A cooldown-aware prediction must not claim readiness without evidence.
+    pcall(p.cooldownGate.SetAlpha,p.cooldownGate,0)
+end
+function C.RefreshCooldowns()
+    if not cfg or not cfg.enabled or not cfg.followCooldowns or not hasCooldownPips then return end
+    cooldownSamples={}
+    for _,r in pairs(tracked) do
+        if r.frame:IsShown() then
+            for i=1,r.count do
+                local p=r.pips[i]
+                if p.cooldownID and not p.disabled and p.frame:IsShown() then ApplyFollowCooldown(p) end
+            end
+        end
+    end
+end
+function C.Begin() samples={}; cooldownSamples={} end
 local function Sample(curve,key)
     if not curve then return nil,false end
     local s=samples[key]
@@ -513,6 +571,7 @@ function C.Update(record,eligible)
             local p=r.pips[i]; local value,valid
             if not p.disabled then value,valid=Sample(p.curve,p.key) end
             if valid then
+                ApplyFollowCooldown(p)
                 if p.warning then
                     -- Native alpha gates the complete warning glyph. The pulse
                     -- animates only its child and never reads protected alpha.
@@ -535,11 +594,12 @@ end
 function C.Status()
     if not cfg then return "not initialized" end
     local globals=0; for _ in pairs(cfg.globalFollow) do globals=globals+1 end
-    return (cfg.enabled and "on" or "off").." | "..globals.." global follow-ups | "..cfg.template.." | "..cfg.regen.." assumed energy/GCD | "..#ordered.." discovered | last error "..errorText
+    return (cfg.enabled and "on" or "off").." | "..globals.." global follow-ups | "..cfg.template.." | "..cfg.regen.." assumed energy/GCD | "..#ordered.." discovered | follow cooldowns "..(cfg.followCooldowns and "on" or "off").." | cooldown diagnostic "..cooldownError.." | last error "..errorText
 end
 function C.Command(arg)
     if arg=="on" then cfg.enabled=true
     elseif arg=="off" then cfg.enabled=false
+    elseif arg=="cooldowns on" or arg=="cooldowns off" then cfg.followCooldowns=arg=="cooldowns on"
     elseif arg=="additional" or arg=="total" then cfg.repeatCount=arg
     elseif arg=="kick" then
         for _,e in ipairs(ordered) do if e.name=="Kick" then

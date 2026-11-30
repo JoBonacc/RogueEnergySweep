@@ -570,7 +570,7 @@ local chains=chainsNS.Chains
 local reads=0
 chains.Configure({safe=function(v) if type(v)=="number" then return v end end,secret=env.issecretvalue,
     excluded=function() return false end,evaluate=function(c) reads=reads+1; return secret,true end})
-local chainDB={chains={enabled=true,template="custom",rules={[1]={repeatPips=true,follow={2}}}}}
+local chainDB={chains={enabled=true,followCooldowns=false,template="custom",rules={[1]={repeatPips=true,follow={2}}}}}
 chains.Init(chainDB)
 local cb1={spellID=1,cost=45,category="builder",comboGate=trackerWidget(nil,"Frame"),frame=trackerWidget(nil,"Frame")}
 local cb2={spellID=2,cost=60,category="builder",comboGate=trackerWidget(nil,"Frame"),frame=trackerWidget(nil,"Frame")}
@@ -673,7 +673,7 @@ assert(loadfile("addon/RogueEnergySweep/Chains.lua","t",warningEnv))("RogueEnerg
 local warnings=warnNS.Chains
 warnings.Configure({safe=function(v) if type(v)=="number" then return v end end,secret=env.issecretvalue,
     excluded=function() return false end,evaluate=function(c) if rawequal(energyValue,secret) then return secret,true end; return eval(c,energyValue/100),true end})
-local warningDB={chains={enabled=true,template="custom",globalFollow={[3]="warning"},
+local warningDB={chains={enabled=true,followCooldowns=false,template="custom",globalFollow={[3]="warning"},
     rules={[1]={repeatPips=false,follow={2,3,4},conditions={[2]="warning"}}}}}
 warnings.Init(warningDB)
 local function Source(id,cost) return {spellID=id,cost=cost,category="builder",comboGate=trackerWidget(nil,"Frame"),frame=trackerWidget(nil,"Frame")} end
@@ -682,7 +682,7 @@ local wr={wa,wb,wk,wg}
 warnings.Sync(wr,100)
 local function Bars(r)
     local out={}
-    for _,w in ipairs(warningFrames) do if w.kind=="StatusBar" and w.parent.parent.parent==r.comboGate and w.parent.shown then out[#out+1]=w end end
+    for _,w in ipairs(warningFrames) do if w.kind=="StatusBar" and w.parent.parent.parent.parent==r.comboGate and w.parent.shown then out[#out+1]=w end end
     return out
 end
 warnings.Begin(); warnings.Update(wa,true)
@@ -698,7 +698,7 @@ energyValue=44; warnings.Begin(); warnings.Update(wa,true); near(wbars[1].parent
 energyValue=secret; warnings.Begin(); warnings.Update(wa,true)
 assert(rawequal(wbars[1].parent.alpha,secret) and wbars[1].SetValueArgs[1]==1)
 assert(wbars[1].animation.plays==1)
-warnings.Update(wa,false); assert(not wbars[1].parent.parent.shown and wbars[1].animation.stops==1)
+warnings.Update(wa,false); assert(not wbars[1].parent.parent.parent.shown and wbars[1].animation.stops==1)
 assert(#Bars(wk)==0,"reserved ability itself must not get its own global warning")
 assert(warnings.SetLocal(4,2,"opportunity"))
 assert(warnings.SetTiming(4,2,"custom",4))
@@ -715,6 +715,35 @@ near(gougeBars[1].parent.alpha,0)
 assert(warnings.SetLocal(4,2,"warning")); assert(select(2,warnings.OptionsTiming(4,2))==4)
 warnings.Sync(wr,100); energyValue=64; warnings.Begin(); warnings.Update(wg,true)
 near(Bars(wg)[2].parent.alpha,1)
+-- Enable the real cooldown gate on warning and opportunity pips. Its
+-- native alpha is independent of the protected energy alpha.
+warningDB.chains.followCooldowns=true
+local remaining={[3]=2,[2]=3.4,[4]=0}; local evaluations=0
+warningEnv.C_Spell.GetSpellCooldownDuration=function(id,ignore)
+    assert(ignore==true)
+    return {EvaluateRemainingDuration=function(_,curve)
+        evaluations=evaluations+1
+        local v=remaining[id] or 0
+        if rawequal(v,secret) then return secret end
+        return eval(curve,v)
+    end}
+end
+warnings.Sync(wr,100); energyValue=55; warnings.Begin(); warnings.Update(wa,true)
+wbars=Bars(wa)
+near(wbars[1].parent.parent.alpha,0); near(wbars[1].parent.alpha,1)
+near(wbars[2].parent.parent.alpha,0)
+near(wbars[3].parent.parent.alpha,1)
+remaining[3]=.9
+warnings.RefreshCooldowns()
+near(wbars[1].parent.parent.alpha,1); near(wbars[1].parent.alpha,1)
+remaining[3]=secret; energyValue=secret
+warnings.Begin(); warnings.Update(wa,true)
+assert(rawequal(wbars[1].parent.parent.alpha,secret) and rawequal(wbars[1].parent.alpha,secret))
+warningEnv.C_Spell.GetSpellCooldownDuration=function() return nil end
+warnings.RefreshCooldowns(); near(wbars[1].parent.parent.alpha,0)
+warningDB.chains.followCooldowns=false
+warnings.Sync(wr,100); warnings.Begin(); warnings.Update(wa,true)
+near(Bars(wa)[1].parent.parent.alpha,1)
 warningDB.chains.separateFollow=false
 warnings.Command("minimal"); assert(warningDB.chains.globalFollow[3]=="warning")
 warnings.Sync(wr,100); warnings.Begin(); warnings.Update(wb,true)
