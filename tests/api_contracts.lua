@@ -780,7 +780,7 @@ end)()
         return w
     end
     local parent=widget("Frame","UIParent")
-    local env2=setmetatable({UIParent=parent,unpack=table.unpack,UISpecialFrames={},CreateFrame=function(kind,name,parent) return widget(kind,name,parent) end},{__index=_G})
+    local env2=setmetatable({UIParent=parent,unpack=table.unpack,UISpecialFrames={},CreateFrame=function(kind,name,parent,template) if kind=="DropdownButton" then assert(template=="WowStyle2DropdownTemplate") end; return widget(kind,name,parent) end},{__index=_G})
     assert(loadfile("addon/RogueEnergySweep/Options.lua","t",env2))("RogueEnergySweep",oNS)
     local options=oNS.Options
     assert(options.Family("staircase")[1]=="segments" and options.Family("rings")[1]=="icons" and options.Family("arsenal")[1]=="arsenal")
@@ -823,6 +823,20 @@ end)()
         db2.tracker.layout=layout; assert(options.Open("hud")); assert(options.Open("hud","appearance")); assert(options.Open("hud","position"))
     end
     assert(options.Open("planning","global")); assert(options.Open("planning","rules"))
+    -- Exercise actual add/edit/remove relationship controls, not just page rendering.
+    db2.chains.template="custom"; db2.chains.rules={}; db2.chains.globalFollow={}
+    assert(options.Open("planning","rules"))
+    assert(Choose("Sinister Strike (45)")); assert(Choose("Backstab (60)"))
+    assert(Click("Add combination"))
+    local configured=chains.OptionsRule(1); assert(#configured.follow==1 and configured.follow[1]==2)
+    assert(Click("Edit")); assert(Choose("Warn when unaffordable")); assert(chains.OptionsRule(1).conditions[2]=="warning")
+    assert(Choose("Custom window")); assert(select(1,chains.OptionsTiming(1,2))=="custom")
+    assert(Click("Remove")); assert(#chains.OptionsRule(1).follow==0)
+    assert(options.Open("planning","global")); assert(Click("Add reservation")); assert(next(db2.chains.globalFollow)~=nil)
+    assert(Click("Remove")); assert(next(db2.chains.globalFollow)==nil)
+    db2.tracker.actionBars=false; assert(options.Open("bars","filters"))
+    assert(Click("- Choose abilities (all features)"))
+    db2.tracker.actionBars=true
     assert(options.Open("planning","appearance")); assert(options.Open("planning","followappearance"))
     -- Repeated visits must reuse controls, not allocate indefinitely.
     local count=#widgets

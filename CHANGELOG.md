@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.27.1
+- Use the shared Forever native dropdown template instead of assuming a family-specific template is loaded. Preserve native button hover scripts; show the dropdown arrow.
+- Refine overview spacing, keep shared ability filters available when action-button indicators are disabled, clarify HUD movement with combat-only mode, and synchronize preview pause feedback. Add end-to-end relationship editing tests.
+
 ## v0.27.0
 - Redesign the normal settings UI around an overview and three independently enabled features. Native dropdowns replace exclusive choice button grids; compact sliders and expandable sections reduce visual density.
 - Ability planning lists configured follow-ups and reservations with explicit Add/Edit/Remove controls, preserving local/global modes, timing, templates and appearance options. HUD display types group all existing layouts.

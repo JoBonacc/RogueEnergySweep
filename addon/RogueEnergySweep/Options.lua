@@ -11,6 +11,7 @@ local folds={}
 local draft={}
 local previewPaused=false
 local menuRefreshPending=false
+local pausePreviewButton
 local GOLD={1,.79,.35}
 local WHITE={.93,.90,.84}
 local MUTED={.70,.68,.63}
@@ -19,7 +20,7 @@ local W=512
 local y=0
 local function DB() return api.db() end
 local function HidePreview()
-    playing=false
+    playing=false; pausePreviewButton=nil
     if window then window:SetScript("OnUpdate",nil) end
     if preview then preview:Hide(); if previewRecords then api.previewClear(previewRecords) end end
 end
@@ -120,14 +121,31 @@ local function Slider(label,v,lo,hi,step,fn,unit,previewOnly)
     b:SetScript("OnValueChanged",function(_,value)
         local n=math.floor(value/step+.5)*step
         l:SetText(label..": "..string.format("%g",n)..(unit or ""))
-        if previewOnly then fn(n); api.previewPaint(previewRecords,energy,start) else Commit(function() fn(n) end,false) end
+        if previewOnly then fn(n); if previewPaused and pausePreviewButton then pausePreviewButton:SetText("Play preview") end; api.previewPaint(previewRecords,energy,start) else Commit(function() fn(n) end,false) end
     end)
     y=y+30
     return b,l
 end
 local function Dropdown(label,items,current,fn,description,localOnly,disabled)
     Text(label,0,y+6,246,WHITE)
-    local d=Take("dropdown",function() return CreateFrame("DropdownButton",nil,content,"WowStyle1DropdownTemplate") end)
+    local d=Take("dropdown",function()
+        -- Forever's shared Blizzard_Menu/MenuTemplates.xml declares Style2;
+        -- Style1 is family-specific and not assumed to be available.
+        local control=CreateFrame("DropdownButton",nil,content,"WowStyle2DropdownTemplate")
+        if control.HookScript then
+            control:HookScript("OnEnter",function(self)
+                if self.resDescription and GameTooltip then
+                    GameTooltip:SetOwner(self,"ANCHOR_RIGHT"); GameTooltip:SetText(self.resDescription,1,1,1,true); GameTooltip:Show()
+                end
+            end)
+            control:HookScript("OnLeave",function(self)
+                if self.Arrow then self.Arrow:Show() end
+                if self.resDescription and GameTooltip then GameTooltip:Hide() end
+            end)
+            control:HookScript("OnMouseUp",function(self) if self.Arrow then self.Arrow:Show() end end)
+        end
+        return control
+    end)
     d:SetSize(250,26); At(d,W-250,y)
     d:Enable()
     if disabled or #items==0 then d:Disable() end
@@ -149,7 +167,8 @@ local function Dropdown(label,items,current,fn,description,localOnly,disabled)
             end)
         end
     end)
-    Tooltip(d,description)
+    d.resDescription=description
+    if d.Arrow then d.Arrow:Show() end
     y=y+33
     return d
 end
@@ -166,9 +185,8 @@ local function Preview()
     end
     preview:ClearAllPoints(); At(preview,0,y); preview:Show()
     api.previewPaint(previewRecords,energy,start)
-    local pause
-    pause=Button(previewPaused and "Play preview" or "Pause preview",350,y+6,150,function()
-        previewPaused=not previewPaused; pause:SetText(previewPaused and "Play preview" or "Pause preview")
+    pausePreviewButton=Button(previewPaused and "Play preview" or "Pause preview",350,y+6,150,function()
+        previewPaused=not previewPaused; pausePreviewButton:SetText(previewPaused and "Play preview" or "Pause preview")
     end)
     Button("Test on my bars",350,y+36,150,function() api.command("demo") end)
     y=y+73
@@ -208,9 +226,9 @@ local indicatorStyles={{"rising","Rising line"},{"bar","Bottom bar"},{"perimeter
 local readyEffects={{"none","None"},{"burst","Burst"},{"flash","Flash"},{"proc","Proc glow"},{"halo","Halo"},{"border","Border"},{"pulse","Pulse"},{"softflash","Soft flash"}}
 local function Feature(name,description,enabled,change,destination)
     Check(name,enabled,change)
-    Paragraph(description)
-    Button("Configure",W-140,y-29,140,function() Go(destination) end)
-    y=y+5
+    local detail=Text(description,30,y+4,W-182,MUTED)
+    Button("Configure",W-140,y,140,function() Go(destination) end)
+    y=y+math.max(30,(detail.GetStringHeight and detail:GetStringHeight() or 18)+10)+5
 end
 local function Overview()
     local d=DB()
@@ -226,11 +244,23 @@ local function Overview()
     Paragraph("Start with energy indicators. Add planning when you want to see what you can cast afterward, or a HUD if you prefer a central display.")
     Link("Help & troubleshooting",function() Go("advanced") end)
 end
+local function SharedFilters()
+    local d=DB()
+    Fold("barFilters","Choose abilities (all features)",function()
+        Paragraph("These filters apply to action bars, HUD and planning.")
+        for _,e in ipairs({{"builder","Builders"},{"finisher","Finishers"},{"other","Utility and other"}}) do
+            local key=e[1]; Check(e[2],d.showCategories[key],function(v) d.showCategories[key]=v end)
+        end
+        for _,e in ipairs(api.filters()) do
+            local id=e.id; Check(e.name,not d.excludedSpells[id],function(v) d.excludedSpells[id]=not v and true or nil end,e.tracked and nil or "Not on current action bars")
+        end
+    end)
+end
 local function Bars()
     local d=DB()
     Heading("Energy indicators","See energy progress directly on your action buttons.")
     Check("Show energy indicators",d.tracker.actionBars,function(v) d.tracker.actionBars=v; if v then SetEnabled() end end)
-    if not d.tracker.actionBars then return end
+    if not d.tracker.actionBars then SharedFilters(); return end
     Preview()
     Dropdown("Indicator style",indicatorStyles,d.mode,api.style)
     Dropdown("Ready effect",readyEffects,d.readyEffect,function(v) d.readyEffect=v end,"Optional feedback when energy is sufficient.")
@@ -239,15 +269,7 @@ local function Bars()
     Slider("Opacity",math.floor(d.opacity*100+.5),15,100,5,function(v) d.opacity=v/100 end,"%")
     Check("Hide finishers without combo points",d.finisherComboOnly,function(v) d.finisherComboOnly=v end)
     Check("Hide abilities on cooldown",d.hideCooldowns,function(v) d.hideCooldowns=v end)
-    Fold("barFilters","Choose abilities",function()
-        Paragraph("Filters also apply to the HUD and planning.")
-        for _,e in ipairs({{"builder","Builders"},{"finisher","Finishers"},{"other","Utility and other"}}) do
-            local key=e[1]; Check(e[2],d.showCategories[key],function(v) d.showCategories[key]=v end)
-        end
-        for _,e in ipairs(api.filters()) do
-            local id=e.id; Check(e.name,not d.excludedSpells[id],function(v) d.excludedSpells[id]=not v and true or nil end,e.tracked and nil or "Not on current action bars")
-        end
-    end)
+    SharedFilters()
     Fold("barAdvanced","Advanced customization",function()
         Dropdown("Progress mode",{{"energy","Current energy"},{"countdown","Since last spend"}},d.progress,api.progress,"Current energy shows the fraction of the ability cost accumulated. Since last spend shows progress since your most recent energy spend.")
         if d.mode~="radial" then Slider("Thickness",d.thickness,2,8,1,function(v) d.thickness=v end," px") end
@@ -324,7 +346,10 @@ local function HUD()
     end
     Button(t.locked and "Move HUD" or "Lock HUD",0,y,245,function() Commit(function() t.locked=not t.locked end,true) end)
     Button("Reset position",W-245,y,245,function() Commit(ns.Tracker.ResetPosition,true) end); y=y+32
-    if not t.locked then Paragraph("Drag the HUD in the game, then click Lock HUD.") end
+    if not t.locked then
+        Paragraph("Drag the HUD in the game, then click Lock HUD.")
+        if DB().combatOnly then Paragraph("If the HUD is hidden outside combat, temporarily turn off Only show in combat on Overview.") end
+    end
     Slider("Scale",math.floor(t.scale*100+.5),50,200,5,function(v) t.scale=v/100 end,"%")
     Slider("Opacity",math.floor(t.opacity*100+.5),15,100,5,function(v) t.opacity=v/100 end,"%")
     Fold("hudAbilities","Choose HUD abilities",function()

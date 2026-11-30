@@ -8,7 +8,7 @@ Install the RogueEnergySweep folder under Interface/AddOns, then reload and type
 
 The Overview gives you three independent features:
 
-- **Energy indicators:** progress on action buttons. Select a style and ready effect from dropdowns, choose color/opacity, and see the animated preview. Expand Choose abilities or Advanced customization for filters and detailed appearance.
+- **Energy indicators:** progress on action buttons. Select a style and ready effect from dropdowns, choose color/opacity, and see the animated preview. Expand Choose abilities (all features) or Advanced customization for filters and detailed appearance.
 - **Ability planning:** repeat cast pips, follow-up combinations such as Gouge > Backstab, and global reservations such as Kick. Add, edit or remove individual relationships. Automatic timing uses one Rogue GCD or a supported control window; override timing per relationship. Global reservations use a one-second window. Respect follow-up cooldowns is enabled by default. Available casts are energy estimates, not guarantees of combo points, range or other cast requirements. Expand Indicator appearance for shared pip settings and Advanced planning for timing and templates. Applying a template replaces local rules only.
 - **Energy HUD:** choose Energy bar / gauge, Ability indicators or Available casts; select the layout and use Move HUD to drag it, then Lock HUD. All previous layouts remain selectable. Expand Choose HUD abilities and Advanced customization as needed.
 
