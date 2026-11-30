@@ -12,6 +12,8 @@ local draft={}
 local previewPaused=false
 local menuRefreshPending=false
 local pausePreviewButton
+local draggingSlider,sliderRefreshPending
+local sliderGesture=0
 local GOLD={1,.79,.35}
 local WHITE={.93,.90,.84}
 local MUTED={.70,.68,.63}
@@ -65,10 +67,10 @@ local function Section(title,desc)
     if desc then Paragraph(desc) end
 end
 local Render
-local function Commit(fn,rebuild)
+local function Commit(fn,rebuild,kind)
     if busy or rendering then return end
     busy=true
-    local ok,err=pcall(function() fn(); api.apply() end)
+    local ok,err=pcall(function() fn(); api.apply(kind) end)
     busy=false
     if not ok then api.say("Settings change failed: "..tostring(err)) end
     if rebuild then O.Refresh() elseif page=="bars" and preview and preview:IsShown() then api.previewPaint(previewRecords,energy,start) end
@@ -107,11 +109,31 @@ local function Tooltip(control,description)
     end)
     control:SetScript("OnLeave",function() if GameTooltip then GameTooltip:Hide() end end)
 end
+local function EndSliderDrag(slider)
+    if draggingSlider~=slider then return end
+    draggingSlider=nil
+    local gesture=sliderGesture
+    -- Never hide/recycle a slider inside its own native mouse-up handler.
+    local function Finish()
+        if gesture~=sliderGesture or draggingSlider then return end
+        if sliderRefreshPending then sliderRefreshPending=false; O.Refresh() end
+    end
+    if C_Timer and C_Timer.After then C_Timer.After(0,Finish) else Finish() end
+end
+local function CancelSliderDrag()
+    draggingSlider=nil; sliderRefreshPending=false; sliderGesture=sliderGesture+1
+end
 local function Slider(label,v,lo,hi,step,fn,unit,previewOnly)
     local l=Text(label..": "..v..(unit or ""),0,y+5,246,WHITE)
     local b=Take("slider",function()
         local name="RogueEnergySweepUnifiedSlider"..used.slider
         local slider=CreateFrame("Slider",name,content,"OptionsSliderTemplate")
+        slider:HookScript("OnMouseDown",function(self,button)
+            if button=="LeftButton" then sliderGesture=sliderGesture+1; draggingSlider=self end
+        end)
+        slider:HookScript("OnMouseUp",function(self,button)
+            if button=="LeftButton" then EndSliderDrag(self) end
+        end)
         for _,suffix in ipairs({"Text","Low","High"}) do local t=_G[name..suffix]; if t then t:SetText("") end end
         return slider
     end)
@@ -121,7 +143,7 @@ local function Slider(label,v,lo,hi,step,fn,unit,previewOnly)
     b:SetScript("OnValueChanged",function(_,value)
         local n=math.floor(value/step+.5)*step
         l:SetText(label..": "..string.format("%g",n)..(unit or ""))
-        if previewOnly then fn(n); if previewPaused and pausePreviewButton then pausePreviewButton:SetText("Play preview") end; api.previewPaint(previewRecords,energy,start) else Commit(function() fn(n) end,false) end
+        if previewOnly then fn(n); if previewPaused and pausePreviewButton then pausePreviewButton:SetText("Play preview") end; api.previewPaint(previewRecords,energy,start) else Commit(function() fn(n) end,false,"slider") end
     end)
     y=y+30
     return b,l
@@ -593,6 +615,10 @@ Render=function()
 end
 function O.Refresh()
     if not window or not window:IsShown() or busy or rendering then return end
+    -- A delayed action-bar scan or other game event may request a full
+    -- refresh during a drag. Keep the native slider alive until release.
+    if draggingSlider then sliderRefreshPending=true; return end
+    sliderRefreshPending=false
     for _,d in ipairs(pools.dropdown or {}) do if d.IsMenuOpen and d:IsMenuOpen() then return end end
     rendering=true
     local ok,err=pcall(Render)
@@ -607,7 +633,7 @@ local function Create()
     window:SetScript("OnDragStart",function(self) self:StartMoving() end); window:SetScript("OnDragStop",function(self) self:StopMovingOrSizing() end)
     if window.TitleText then window.TitleText:SetText("Rogue Energy Sweep") end
     if UISpecialFrames then table.insert(UISpecialFrames,window:GetName()) end
-    window:SetScript("OnHide",HidePreview)
+    window:SetScript("OnHide",function() CancelSliderDrag(); HidePreview() end)
     local divider=window:CreateTexture(nil,"ARTWORK"); divider:SetSize(1,520); divider:SetPoint("TOPLEFT",window,"TOPLEFT",184,-50); divider:SetColorTexture(.4,.34,.24,.8)
     for i,e in ipairs({{"overview","Overview"},{"bars","Energy indicators"},{"planning","Ability planning"},{"hud","Energy HUD"},{"advanced","Troubleshooting"}}) do
         local key=e[1]; local b=CreateFrame("Button",nil,window,"UIPanelButtonTemplate")
@@ -624,6 +650,7 @@ function O.Open(p,s)
     if not api or not DB() then return false end
     local ok,err=pcall(function()
         if not window then Create() end
+        CancelSliderDrag()
         page=(p=="setup" and "overview") or p or "overview"; sub=s or "home"
         -- Compatibility aliases for prior slash-command entry points.
         local aliases={bars={filters={"barFilters"},appearance={"barAdvanced"},behavior={"barAdvanced"},ready={"barAdvanced"}},hud={abilities={"hudAbilities"},position={"hudAdvanced"},appearance={"hudAdvanced"}},planning={rules={"planRepeat","planAdd"},global={"planReserve"},appearance={"planAppearance"},followappearance={"planAppearance","planDetail"},templates={"planAdvanced"}}}

@@ -768,6 +768,10 @@ end)()
         function w:GetStringHeight() return 16 end
         function w:GetChecked() return self.SetCheckedArgs and self.SetCheckedArgs[1] end
         function w:Click() if self.scripts.OnClick then self.scripts.OnClick(self) end end
+        function w:HookScript(event,fn)
+            local old=self.scripts[event]
+            self.scripts[event]=function(...) if old then old(...) end; fn(...) end
+        end
         function w:SetupMenu(generator)
             self.menuItems={}
             generator(self,{CreateRadio=function(_,label,selected,choose) self.menuItems[#self.menuItems+1]={label=label,selected=selected,choose=choose} end,SetScrollMode=function() end})
@@ -791,13 +795,13 @@ end)()
     db2.enabled=true; db2.mode="rising"; db2.progress="energy"; db2.color="amber"; db2.opacity=.9; db2.thickness=4; db2.tint=true; db2.tintOpacity=.15; db2.fillEffect="luminous"
     db2.readyEffect="none"; db2.readyOpacity=.7; db2.showCategories={builder=true,finisher=true,other=true}; db2.excludedSpells={}
     chains.Sync(allArsenal or {{spellID=1,cost=45,category="builder"},{spellID=2,cost=60,category="builder"},{spellID=3,cost=25,category="other"}},100)
-    local applied,painted,scanned=0,0,0
-    options.Configure({db=function() return db2 end,apply=function() applied=applied+1; options.Refresh() end,scan=function() scanned=scanned+1 end,
+    local applied,painted,scanned,sliderApplies,cleared=0,0,0,0,0
+    options.Configure({db=function() return db2 end,apply=function(kind) applied=applied+1; if kind=="slider" then sliderApplies=sliderApplies+1 end; options.Refresh() end,scan=function() scanned=scanned+1 end,
         say=function(message) error(message) end,style=function(v) db2.mode=v end,progress=function(v) db2.progress=v end,
         resetStyle=function() end, color=function() return {1,.78,.16} end,presets={{"amber","Gold"}},colors={amber={1,.78,.16}},custom=function() return true end,
         filters=function() return {{id=1,name="Sinister Strike",tracked=true}} end,excluded=function() return false end,diagnostic=function() end,
         status=function() return "ok" end,profile=function() end,profiling=function() return false end,command=function() end,
-        previewMake=function() return {} end,previewPaint=function() painted=painted+1 end,previewClear=function() end})
+        previewMake=function() return {} end,previewPaint=function() painted=painted+1 end,previewClear=function() cleared=cleared+1 end})
     db2.tracker.enabled=true; db2.tracker.actionBars=true; db2.chains.enabled=true
     options.Register()
     for _,entry in ipairs({{"bars"},{"bars","appearance"},{"bars","behavior"},{"bars","ready"},{"bars","filters"},{"hud"},{"hud","abilities"},{"hud","position"},{"hud","appearance"},{"planning"},{"planning","rules"},{"planning","global"},{"planning","appearance"},{"planning","followappearance"},{"planning","templates"},{"advanced"},{"setup"}}) do
@@ -817,6 +821,30 @@ end)()
     db2.tracker.actionBars=true; assert(options.Open("bars"))
     assert(Choose("Bottom bar")); assert(db2.mode=="bar" and applied>0)
     assert(Choose("Soft flash")); assert(db2.readyEffect=="softflash")
+    -- Simulate consecutive native slider values with external asynchronous
+    -- refresh requests between them. The control must not be recycled.
+    local opacity
+    for _,w in ipairs(widgets) do if w.shown and w.kind=="Slider" and w.SetMinMaxValuesArgs and w.SetMinMaxValuesArgs[1]==15 and w.SetMinMaxValuesArgs[2]==100 then opacity=w; break end end
+    assert(opacity)
+    local valueChanged=opacity.scripts.OnValueChanged
+    local priorCleared,priorSlider=cleared,sliderApplies
+    opacity.scripts.OnMouseDown(opacity,"LeftButton")
+    local queued={}
+    env2.C_Timer={After=function(_,fn) queued[#queued+1]=fn end}
+    for _,v in ipairs({30,45,60,75}) do
+        valueChanged(opacity,v); options.Refresh()
+        assert(opacity.shown and opacity.scripts.OnValueChanged==valueChanged and cleared==priorCleared)
+        near(db2.opacity,v/100)
+    end
+    assert(sliderApplies==priorSlider+4)
+    opacity.scripts.OnMouseUp(opacity,"LeftButton")
+    assert(#queued==1 and cleared==priorCleared)
+    queued[1]()
+    assert(cleared==priorCleared+1 and opacity.scripts.OnValueChanged~=valueChanged)
+    near(db2.opacity,.75)
+    env2.C_Timer=nil
+    print("PASS: continuous slider drag, deferred external refresh, final value and live apply")
+
     db2.tracker.enabled=true; db2.tracker.layout="arsenal"; assert(options.Open("hud"))
     assert(Choose("Available casts")); assert(db2.tracker.layout=="arsenal")
     for _,layout in ipairs({"arsenal","segments","staircase","lights","arc","dial","bars","rings","icons","freeform"}) do

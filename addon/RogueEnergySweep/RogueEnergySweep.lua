@@ -1,4 +1,4 @@
--- Rogue Energy Sweep 0.27.1 (WoW Forever)
+-- Rogue Energy Sweep 0.27.2 (WoW Forever)
 -- Action discovery and energy curve approach adapted from Rogue Energy Need 0.2.1
 -- by Vryllak / Rogue Energy Need contributors (MIT; see LICENSE).
 local ADDON_NAME, ns = ...
@@ -1396,7 +1396,7 @@ local function Status()
             if record.mode == "perimeter" then perimeter = perimeter + 1 end
         end
     end
-    Say(string.format("v0.27.1 | %d energy buttons | %d radial-capable | %d radial / %d bar active", count, native, radial, bar))
+    Say(string.format("v0.27.2 | %d energy buttons | %d radial-capable | %d radial / %d bar active", count, native, radial, bar))
     Say(string.format("%d rising / %d perimeter active",rising,perimeter))
     Say("source: " .. lastSource .. " | max energy used: " .. lastMaxEnergy .. " | mode: " .. DB.mode .. " | progress: " .. DB.progress)
     Say("actual progress: "..ProgressSummary())
@@ -1448,7 +1448,7 @@ local function DiagnosticReport()
         for _,record in ipairs(records) do if record.cost and record.cost>0 and record.fillEffectActual~=DB.fillEffect then fillFallback=fillFallback+1 end end
     end
     local lines={
-        "Rogue Energy Sweep v0.27.1 diagnostic report",
+        "Rogue Energy Sweep v0.27.2 diagnostic report",
         "Client build: "..tostring(ClientBuild() or "unknown").." | interface: "..tostring(interface or "unknown").." ("..state..")",
         "Reviewed baseline: "..KNOWN_BUILD.." | complete live checklist: "..tostring(LAST_TESTED_BUILD or "not recorded"),
         "Bar addons detected: "..(#providers>0 and table.concat(providers,", ") or "none of the three known providers"),
@@ -1530,10 +1530,14 @@ end
 
 local optionsPanel, settingsCategory, refreshPanel, refreshAbilityFilters, abilityFilters
 local readyOptions,refreshReadyOptions
-local function ApplySettings()
+local function ApplySettings(kind)
     SaveAppearance()
-    if Chains then Chains.Reserve(overlays) end
-    if DB.chains and DB.chains.enabled and not InCombatLockdown() then RequestScan() end
+    -- Scalar slider changes do not change action-slot discovery or require
+    -- new planning allocations. Existing sync paths still update the renderer.
+    if kind~="slider" then
+        if Chains then Chains.Reserve(overlays) end
+        if DB.chains and DB.chains.enabled and not InCombatLockdown() then RequestScan() end
+    end
     if Tracker and Tracker.Sync(records,lastMaxEnergy) then RebuildGroups() end
     if Chains then Chains.Sync(records,lastMaxEnergy) end
     for _,record in pairs(overlays) do Style(record) end

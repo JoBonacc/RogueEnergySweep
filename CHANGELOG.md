@@ -1,5 +1,8 @@
 # Changelog
 
+## v0.27.2
+- Fix continuous slider dragging in unified settings: keep the active native control alive while a delayed game event requests a settings refresh, then rebuild after release. Avoid redundant action-button scans and planning preallocation on scalar slider changes. Preserve live setting and preview updates.
+
 ## v0.27.1
 - Use the shared Forever native dropdown template instead of assuming a family-specific template is loaded. Preserve native button hover scripts; show the dropdown arrow.
 - Refine overview spacing, keep shared ability filters available when action-button indicators are disabled, clarify HUD movement with combat-only mode, and synchronize preview pause feedback. Add end-to-end relationship editing tests.
