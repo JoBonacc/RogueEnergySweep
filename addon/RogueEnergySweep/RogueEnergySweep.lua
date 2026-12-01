@@ -1,4 +1,4 @@
--- Rogue Energy Sweep 0.27.2 (WoW Forever)
+-- Rogue Energy Sweep 0.28.0 (WoW Forever)
 -- Action discovery and energy curve approach adapted from Rogue Energy Need 0.2.1
 -- by Vryllak / Rogue Energy Need contributors (MIT; see LICENSE).
 local ADDON_NAME, ns = ...
@@ -10,7 +10,8 @@ if playerClass ~= "ROGUE" then return end
 local ENERGY = Enum and Enum.PowerType and Enum.PowerType.Energy or 3
 local DB
 local overlays, records, knownButtons, groups = {}, {}, {}, {}
-local lastMaxEnergy = 100
+local lastMaxEnergy = 100 -- layout placeholder only; never render until verified
+local maxEnergyVerified=false
 local updatePending, rescanPending, rescanScheduled, costPending, bindingPending = false, false, false, false, false
 local progressGeneration = 0
 local castResetStats={confirmed=0,free=0,unknown=0,last="none"}
@@ -137,7 +138,7 @@ local function InitDB()
     DB.hideCooldowns = DB.hideCooldowns == true
     if not READY_EFFECTS[DB.readyEffect] then DB.readyEffect="none" end
     DB.readyMatchColor=DB.readyMatchColor==true
-    DB.readyFallback=DB.readyFallback~=false
+    DB.readyFallback=nil -- retired: never substitute another ready effect
     DB.readyOpacity=math.max(.15,math.min(1,SafeNumber(DB.readyOpacity) or .7))
     if type(DB.showCategories)~="table" then DB.showCategories={} end
     for _,key in ipairs({"builder","finisher","other"}) do DB.showCategories[key]=DB.showCategories[key]~=false end
@@ -162,10 +163,11 @@ local function InitDB()
 end
 
 local function RefreshMaxEnergy()
+    maxEnergyVerified=false
     if type(UnitPowerMax) ~= "function" then return end
     local ok, result = pcall(UnitPowerMax, "player", ENERGY)
     local value = ok and SafeNumber(result) or nil
-    if value and value > 0 then lastMaxEnergy = value end
+    if value and value > 0 then lastMaxEnergy = value; maxEnergyVerified=true end
 end
 
 -- x = energy / maximum energy; y = fraction of ability cost still missing.
@@ -394,15 +396,10 @@ end
 -- An independent display-only gate keeps energy and combo-point alpha intact.
 local cooldownCurve
 local function CooldownAlpha(spellID)
-    if not C_Spell or type(C_Spell.GetSpellCooldownDuration)~="function" then return 1,"unavailable" end
+    if not C_Spell or type(C_Spell.GetSpellCooldownDuration)~="function" then return 0,"unavailable" end
     local ok,alpha=pcall(function()
-        -- Explicitly exclude the global cooldown. Never inspect secret timing values.
         local duration=C_Spell.GetSpellCooldownDuration(spellID,true)
-        if not IsSecret(duration) and duration==nil then return 1 end
-        local remaining=duration:GetRemainingDuration()
-        local public=SafeNumber(remaining)
-        if public then return public<=0 and 1 or 0 end
-        if not IsSecret(remaining) then error("remaining duration unavailable") end
+        if not IsSecret(duration) and duration==nil then error("duration unavailable") end
         if not cooldownCurve then
             local c=C_CurveUtil.CreateCurve()
             c:AddPoint(0,1); c:AddPoint(0.001,0); c:AddPoint(86400,0)
@@ -411,14 +408,14 @@ local function CooldownAlpha(spellID)
         return duration:EvaluateRemainingDuration(cooldownCurve)
     end)
     if ok and (IsSecret(alpha) or SafeNumber(alpha)) then return alpha,"native cooldown" end
-    return 1,"unavailable"
+    return 0,"unavailable"
 end
 local function ApplyCooldownGate(record,alpha)
     local public=SafeNumber(alpha)
     if public~=nil and record.cooldownPublicAlpha==public then return true end
     local ok=pcall(record.cooldownGate.SetAlpha,record.cooldownGate,alpha)
     record.cooldownPublicAlpha=ok and public or nil
-    if not ok then pcall(record.cooldownGate.SetAlpha,record.cooldownGate,1) end
+    if not ok then pcall(record.cooldownGate.SetAlpha,record.cooldownGate,0) end
     return ok
 end
 local function IsExcluded(record)
@@ -455,10 +452,14 @@ end
 local function ApplyDirection(record)
     local reverse=DB.reverse==true
     if record.direction==reverse then return end
-    if record.native and record.radial.SetRadialProgressBarReverse then pcall(record.radial.SetRadialProgressBarReverse,record.radial,not reverse) end
-    if record.bar.SetReverseFill then record.bar:SetReverseFill(reverse) end
-    if record.rising.SetReverseFill then record.rising:SetReverseFill(reverse) end
-    if record.riseTint.SetReverseFill then record.riseTint:SetReverseFill(reverse) end
+    record.directionErrors={}
+    local function Set(mode,widget,method,value)
+        if not widget or type(widget[method])~="function" or not pcall(widget[method],widget,value) then record.directionErrors[mode]="Requested direction unavailable" end
+    end
+    if record.native then Set("radial",record.radial,"SetRadialProgressBarReverse",not reverse) end
+    Set("bar",record.bar,"SetReverseFill",reverse)
+    Set("rising",record.rising,"SetReverseFill",reverse)
+    Set("rising",record.riseTint,"SetReverseFill",reverse)
     if record.line and record.rising.GetStatusBarTexture then
         local tex=record.rising:GetStatusBarTexture()
         local edge=reverse and "BOTTOM" or "TOP"
@@ -469,7 +470,7 @@ local function ApplyDirection(record)
     for i,edge in ipairs(record.edges) do
         local low,high,flip=EdgeRange(i,reverse)
         edge:SetMinMaxValues(low,high)
-        if edge.SetReverseFill then edge:SetReverseFill(flip) end
+        Set("perimeter",edge,"SetReverseFill",flip)
     end
     record.direction=reverse
 end
@@ -480,7 +481,7 @@ local function RisingFillStyle(record,r,g,b)
     local alpha=DB.tint and DB.opacity*(DB.tintOpacity or .15) or 0
     local requested=DB.mode=="rising" and DB.tint and DB.fillEffect or "solid"
     local gradient=record.riseGradient
-    local actual="solid"
+    local actual=requested=="solid" and "solid" or "unavailable"
     if record.line and record.line.SetBlendMode then
         pcall(record.line.SetBlendMode,record.line,"BLEND")
     end
@@ -499,17 +500,18 @@ local function RisingFillStyle(record,r,g,b)
         if ok then
             actual=requested
             -- Bright leading stripe, with the soft additive glow inside the fill.
-            if luminous and record.line and record.line.SetBlendMode then
-                local blended=pcall(record.line.SetBlendMode,record.line,"ADD")
+            if luminous then
+                local blended=record.line and record.line.SetBlendMode and pcall(record.line.SetBlendMode,record.line,"ADD")
                 if not blended then
                     gradient:Hide()
-                    actual="solid"
+                    actual="unavailable"
                 end
             end
         else gradient:Hide() end
     end
     record.riseTint:SetStatusBarColor(r,g,b,actual=="solid" and alpha or 0)
     record.fillEffectActual=actual
+    record.fillError=actual=="unavailable" and ("Selected "..requested.." tint unavailable") or nil
 end
 
 local function Style(record)
@@ -522,9 +524,7 @@ local function Style(record)
     end
     local color = ResolveColor()
     local r,g,b = color[1],color[2],color[3]
-    -- Black remains useful for radial shading; use a visible light fill for linear styles.
     local lr,lg,lb = r,g,b
-    if DB.color == "black" then lr,lg,lb = 1,1,1 end
     record.radial:SetVertexColor(r,g,b,DB.opacity * 0.65)
     if record.countdownRadial then record.countdownRadial:SetStatusBarColor(r,g,b,DB.opacity * 0.65) end
     if record.countdownEdges then for _,edge in ipairs(record.countdownEdges) do edge:SetStatusBarColor(lr,lg,lb,DB.opacity) end end
@@ -532,7 +532,7 @@ local function Style(record)
     record.bar:SetHeight(DB.thickness)
     record.track:SetHeight(DB.thickness)
     record.track:SetVertexColor(0,0,0,0.65)
-    record.rising:SetStatusBarColor(lr,lg,lb,record.line and 0 or DB.opacity * 0.5)
+    record.rising:SetStatusBarColor(lr,lg,lb,0)
     if record.line then
         record.line:SetVertexColor(lr,lg,lb,DB.opacity)
         record.line:SetHeight(DB.thickness)
@@ -634,16 +634,7 @@ end
 local function ReadySignal(record,alpha)
     local public=SafeNumber(alpha)
     if public~=nil then return public>=1,"public energy" end
-    -- Public spell usability is a conservative secondary signal only for
-    -- non-finishers. A missing combo point is not an energy transition.
-    if IsSecret(alpha) and not record.finisher and C_Spell and type(C_Spell.IsSpellUsable)=="function" then
-        local ok,usable,insufficient=pcall(C_Spell.IsSpellUsable,record.spellID)
-        if ok and not IsSecret(usable) and not IsSecret(insufficient) and type(usable)=="boolean" and type(insufficient)=="boolean" then
-            if insufficient then return false,"public power usability" end
-            if usable then return true,"public power usability" end
-        end
-    end
-    return nil,"protected threshold"
+    return nil,"one-shot energy transition unavailable (protected)"
 end
 local function ReadyTransition(record,ready,source)
     local fire=ready==true and record.readyPrevious==false and record.readySignalSource==source
@@ -651,10 +642,8 @@ local function ReadyTransition(record,ready,source)
     record.readySignalSource=source
     return fire
 end
-local function ReadyChoice(effect,signal,fallback)
-    if READY_ONESHOT[effect] and signal==nil then
-        return fallback and "pulse" or "none"
-    end
+local function ReadyChoice(effect,signal)
+    if READY_ONESHOT[effect] and signal==nil then return "none" end
     return effect
 end
 local function StopReadyVisual(record)
@@ -780,7 +769,7 @@ local function StyleReadyVisual(visual)
     local r,g,b=1,1,1
     if DB.readyMatchColor then
         r,g,b=c[1],c[2],c[3]
-        if r==0 and g==0 and b==0 then r,g,b=1,1,1 end
+        -- Match configured RGB exactly.
     elseif visual.effect=="border" or visual.effect=="pulse" or visual.effect=="softflash" then r,g,b=1,.78,.16 end
     local key=string.format("%.3f:%.3f:%.3f:%.3f",r,g,b,DB.readyOpacity)
     if visual.styleKey==key then return end
@@ -802,9 +791,9 @@ local function UpdateReady(record,alpha,eligible,preview)
         source=IsSecret(alpha) and "native protected alpha" or "public energy"
         fire=false
     end
-    local desired=ReadyChoice(effect,signal,DB.readyFallback)
+    local desired=ReadyChoice(effect,signal)
     record.readyReason=source
-    if desired=="none" then StopReadyVisual(record); record.readyActual="none"; return end
+    if desired=="none" then StopReadyVisual(record); record.readyActual="unavailable"; return end
     local oneshot=READY_ONESHOT[desired]==true
     local public=SafeNumber(alpha)
     if public~=nil and public<1 then StopReadyVisual(record); record.readyActual=desired; return end
@@ -814,20 +803,17 @@ local function UpdateReady(record,alpha,eligible,preview)
         record.readyActual=desired; return
     end
     local visual=BuildReadyVisual(record,desired)
-    local actual=desired
     if not visual then
-        actual=oneshot and "softflash" or "border"
-        visual=BuildReadyVisual(record,actual)
-        record.readyReason=source.." / artwork fallback"
+        StopReadyVisual(record); record.readyActual="unavailable"
+        record.readyReason="selected ready effect artwork unavailable"; return
     end
-    if not visual then StopReadyVisual(record); record.readyActual="none"; return end
-    record.readyActual=actual
+    record.readyActual=desired
     -- Native alpha is the only protected input; the animation itself is
     -- public and never reads the visibility or alpha back from a widget.
     local ok=pcall(record.readyGate.SetAlpha,record.readyGate,alpha)
     record.readyGateActive=ok
     if not ok then
-        StopReadyVisual(record); record.readyReason="native ready alpha rejected"; record.readyActual="none"; return
+        StopReadyVisual(record); record.readyReason="native ready alpha rejected"; record.readyActual="unavailable"; return
     end
     StyleReadyVisual(visual)
     if record.readyVisual~=visual or (oneshot and fire) then
@@ -953,9 +939,9 @@ end
 
 local function RefreshCosts()
     costPending = false
-    local previousMax = lastMaxEnergy
+    local previousMax,previousVerified = lastMaxEnergy,maxEnergyVerified
     RefreshMaxEnergy()
-    local changed = previousMax ~= lastMaxEnergy
+    local changed = previousMax ~= lastMaxEnergy or previousVerified~=maxEnergyVerified
     local costs = {}
     for _, record in ipairs(records) do
         local entry = costs[record.spellID]
@@ -982,6 +968,7 @@ local function Paint(record, fill, deficit, visibility)
     local mode = DB.mode == "auto" and "radial" or DB.mode
     -- Only native widgets consume secret values; never inspect their results.
     local function Apply(selected)
+        if record.directionErrors and record.directionErrors[selected] then error(record.directionErrors[selected]) end
         if record.mode ~= selected or record.directRange or record.directActive then Clear(record) end
         record.directActive = false
         if record.directRange then
@@ -996,6 +983,7 @@ local function Paint(record, fill, deficit, visibility)
         elseif selected == "bar" then
             record.bar:SetValue(fill); record.track:Show(); record.bar:Show()
         elseif selected == "rising" then
+            if not record.line then error("Rising line anchor unavailable") end
             record.riseTint:SetValue(fill); record.rising:SetValue(fill)
             record.riseTint:Show(); record.rising:Show(); if record.line then record.line:Show() end
         elseif selected == "perimeter" then
@@ -1005,9 +993,6 @@ local function Paint(record, fill, deficit, visibility)
     end
     local ok,err = pcall(Apply,mode)
     if ok then return true end
-    ErrorNote(err); record.renderError=lastError; Clear(record)
-    ok,err = pcall(Apply,"bar")
-    if ok then return false end
     ErrorNote(err); record.renderError=lastError; Clear(record)
     return false
 end
@@ -1089,6 +1074,7 @@ end
 local function PaintDirect(record,fill,deficit,visibility,group)
     local mode=DB.mode=="auto" and "radial" or DB.mode
     local ok,err=pcall(function()
+        if record.directionErrors and record.directionErrors[mode] then error(record.directionErrors[mode]) end
         if record.mode~=mode or not record.directActive then Clear(record) end
         record.directActive=true
         record.frame:SetAlpha(visibility)
@@ -1101,6 +1087,7 @@ local function PaintDirect(record,fill,deficit,visibility,group)
             SetDirectRange(record.bar,group.start,1,fill)
             record.track:Show(); record.bar:Show()
         elseif mode=="rising" then
+            if not record.line then error("Rising line anchor unavailable") end
             record.directRange=true
             SetDirectRange(record.riseTint,group.start,1,fill)
             SetDirectRange(record.rising,group.start,1,fill)
@@ -1145,7 +1132,7 @@ local function Countdown(group, cost, fill, deficit)
     elseif group.startValid then
         return fill,deficit,true,"protected snapshot (direct range requested)",true
     end
-    return fill,deficit,false,"energy fallback (countdown unavailable)"
+    return fill,deficit,false,"countdown unavailable"
 end
 
 local function ResetProgress()
@@ -1162,6 +1149,7 @@ local performanceSample={enabled=false,updates=0,total=0,max=0,requests=0,coales
 local function UpdateCore()
     updatePending = false
     if not DB or not DB.enabled or (DB.combatOnly and not InCombatLockdown() and not demo) then ClearAll(); if DB and DB.progress=="countdown" then ResetProgress() end; if refreshLiveStatus then refreshLiveStatus() end; return end
+    if not demo and not maxEnergyVerified then ClearAll(); lastSource="maximum energy unavailable"; return end
     local trackerActive=Tracker and Tracker.Begin(demo)
     if Chains then Chains.RefreshTiming(records,lastMaxEnergy); Chains.Begin() end
     local publicEnergy,triedPublic = nil,false
@@ -1213,7 +1201,8 @@ local function UpdateCore()
             fill,deficit,countdownOK,source,directRange=Countdown(group,cost,fill,deficit)
             lastSource=source
         end
-        if trackerActive then Tracker.Group(cost,group,fill,deficit,visibility,readyAlpha,valid,directRange,comboAlpha,gateEnabled,cooldowns,cooldownEnabled,demo) end
+        local countdownUnavailable=valid and not demo and DB.progress=="countdown" and not countdownOK
+        if trackerActive then Tracker.Group(cost,group,fill,deficit,visibility,readyAlpha,valid,directRange,comboAlpha,gateEnabled,cooldowns,cooldownEnabled,demo,countdownUnavailable) end
         for _,record in ipairs(group.records) do
             record.renderError=nil
             local comboOK=ApplyComboGate(record,comboAlpha,gateEnabled)
@@ -1241,7 +1230,9 @@ local function UpdateCore()
                     Clear(record); ClearReady(record); record.progressState="action sweep off"
                 else
                 SafeUpdateReady(record,readyAlpha,not demo and comboOK and cooldownOK and comboPublic~=0 and cooldownPublic~=0,false)
-                if directRange then
+                if countdownUnavailable then
+                    Clear(record); record.progressState="unavailable"; record.renderError="Countdown snapshot unavailable"
+                elseif directRange then
                     -- Retry on a new snapshot, style change, or reload, not every power event.
                     local failed=record.failedGroup==group and record.failedGeneration==group.generation and record.failedMode==DB.mode
                     if not failed and PaintDirect(record,fill,deficit,visibility,group) then
@@ -1252,13 +1243,13 @@ local function UpdateCore()
                             record.failedError=record.renderError
                         end
                         record.renderError=record.failedError
-                        Paint(record,fill,deficit,visibility)
-                        record.progressState=record.mode and "energy fallback" or "unavailable"
+                        Clear(record)
+                        record.progressState="unavailable"
                     end
                 else
                     local rendered=Paint(record,fill,deficit,visibility)
                     if demo then record.progressState="demo"
-                    elseif DB.progress=="countdown" then record.progressState=countdownOK and "public countdown" or "energy fallback"
+                    elseif DB.progress=="countdown" then record.progressState="public countdown"
                     else record.progressState="energy" end
                     if not rendered and not record.mode then record.progressState="unavailable" end
                 end
@@ -1396,11 +1387,11 @@ local function Status()
             if record.mode == "perimeter" then perimeter = perimeter + 1 end
         end
     end
-    Say(string.format("v0.27.2 | %d energy buttons | %d radial-capable | %d radial / %d bar active", count, native, radial, bar))
+    Say(string.format("v0.28.0 | %d energy buttons | %d radial-capable | %d radial / %d bar active", count, native, radial, bar))
     Say(string.format("%d rising / %d perimeter active",rising,perimeter))
-    Say("source: " .. lastSource .. " | max energy used: " .. lastMaxEnergy .. " | mode: " .. DB.mode .. " | progress: " .. DB.progress)
+    Say("source: " .. lastSource .. " | max energy used: " .. (maxEnergyVerified and tostring(lastMaxEnergy) or "unavailable") .. " | mode: " .. DB.mode .. " | progress: " .. DB.progress)
     Say("actual progress: "..ProgressSummary())
-    Say("ready effect: "..DB.readyEffect.." | protected fallback: "..tostring(DB.readyFallback).." (see diagnostics)")
+    Say("ready effect: "..DB.readyEffect.." (see diagnostics for availability)")
     local finishers=0
     for _,record in ipairs(records) do if record.finisher and record.cost and record.cost>0 then finishers=finishers+1 end end
     Say("finisher gate: "..(DB.finisherComboOnly and "on" or "off").." | "..finishers.." finishers | "..lastComboSource)
@@ -1411,6 +1402,20 @@ local function Status()
     Say("last API error (historical): " .. lastError)
     CheckCompatibility(false)
     CheckBuild(false)
+end
+local function IndicatorIssues()
+    if not maxEnergyVerified then return "Maximum energy unavailable; live indicators hidden." end
+    local issues={}
+    local function Add(msg) if msg and not issues[msg] then issues[msg]=true end end
+    for _,r in ipairs(records) do
+        if r.cost and r.cost>0 and not IsExcluded(r) then
+            Add(r.renderError); Add(r.fillError)
+            if r.readyActual=="unavailable" then Add(r.readyReason) end
+        end
+    end
+    if DB.hideCooldowns and lastCooldownSource=="partial/unavailable" then Add("Cooldown filter unavailable for some abilities; indicators hidden.") end
+    local list={}; for msg in pairs(issues) do list[#list+1]=msg end; table.sort(list)
+    return table.concat(list," | ")
 end
 local function DiagnosticReport()
     local state,interface=CompatibilityStatus()
@@ -1448,7 +1453,7 @@ local function DiagnosticReport()
         for _,record in ipairs(records) do if record.cost and record.cost>0 and record.fillEffectActual~=DB.fillEffect then fillFallback=fillFallback+1 end end
     end
     local lines={
-        "Rogue Energy Sweep v0.27.2 diagnostic report",
+        "Rogue Energy Sweep v0.28.0 diagnostic report",
         "Client build: "..tostring(ClientBuild() or "unknown").." | interface: "..tostring(interface or "unknown").." ("..state..")",
         "Reviewed baseline: "..KNOWN_BUILD.." | complete live checklist: "..tostring(LAST_TESTED_BUILD or "not recorded"),
         "Bar addons detected: "..(#providers>0 and table.concat(providers,", ") or "none of the three known providers"),
@@ -1458,15 +1463,15 @@ local function DiagnosticReport()
         "Style: "..DB.mode.." | progress: "..DB.progress.." | reversed: "..tostring(DB.reverse),
         "Color: "..ColorHex(ResolveColor()).." | opacity: "..math.floor(DB.opacity*100+.5).."% | thickness: "..DB.thickness,
         "Tint: "..tostring(DB.tint).." | tint opacity: "..math.floor(DB.tintOpacity*100+.5).."% | fill: "..DB.fillEffect,
-        "Rising fill fallback buttons: "..fillFallback,
-        "Ready effect: "..DB.readyEffect.." | intensity: "..math.floor(DB.readyOpacity*100+.5).."% | match color: "..tostring(DB.readyMatchColor).." | pulse fallback: "..tostring(DB.readyFallback),
+        "Unavailable rising fill buttons: "..fillFallback,
+        "Ready effect: "..DB.readyEffect.." | intensity: "..math.floor(DB.readyOpacity*100+.5).."% | match color: "..tostring(DB.readyMatchColor),
         "Ready paths: "..Counts(readyActuals),
         "Tracker: "..(Tracker and Tracker.Status() or "module unavailable"),
         "Ability Chains: "..(Chains and Chains.Status() or "module unavailable"),
         "Ready signals: "..Counts(readySources),
         "Actual progress: "..ProgressSummary(),
         string.format("Countdown cast resets: %d confirmed | %d free skipped | %d unknown skipped | last: %s",castResetStats.confirmed,castResetStats.free,castResetStats.unknown,castResetStats.last),
-        "Energy source: "..lastSource.." | max energy used: "..lastMaxEnergy,
+        "Energy source: "..lastSource.." | max energy used: "..(maxEnergyVerified and tostring(lastMaxEnergy) or "unavailable"),
         "Finisher gate: "..tostring(DB.finisherComboOnly).." | "..lastComboSource,
         "Cooldown gate: "..tostring(DB.hideCooldowns).." | "..lastCooldownSource,
         string.format("Update profiling: %s | %d updates | avg %.3f ms | max %.3f ms",p.enabled and "running" or "stopped",p.updates,p.updates>0 and p.total/p.updates or 0,p.max),
@@ -1730,8 +1735,7 @@ local function OpenReadyOptions()
         end
         local description=Label("",16,-134)
         local match=Check("Match indicator color",16,-153,function(v) DB.readyMatchColor=v; Preview() end)
-        local fallback=Check("Pulse if a one-shot trigger is protected",16,-178,function(v) DB.readyFallback=v end)
-        Label("The one-shot animation needs a readable transition.",44,-204)
+        Label("One-shot effects require a readable energy transition.",16,-178)
         local opacityText=Label("",240,-153)
         local syncing=false
         local slider=CreateFrame("Slider","RogueEnergySweepReadyOpacitySlider",panel,"OptionsSliderTemplate")
@@ -1756,10 +1760,7 @@ local function OpenReadyOptions()
                 end
             end
             description:SetText(descriptions[DB.readyEffect] or "")
-            match:SetChecked(DB.readyMatchColor); fallback:SetChecked(DB.readyFallback)
-            local can=READY_ONESHOT[DB.readyEffect]==true
-            if can then fallback:Enable(); fallback.hit:Enable(); fallback.label:SetTextColor(1,1,1)
-            else fallback:Disable(); fallback.hit:Disable(); fallback.label:SetTextColor(.5,.5,.5) end
+            match:SetChecked(DB.readyMatchColor)
             slider:SetValue(DB.readyOpacity*100)
             opacityText:SetText(string.format("Effect intensity: %d%%",math.floor(DB.readyOpacity*100+.5)))
             syncing=false
@@ -2112,7 +2113,7 @@ if Tracker then
         make=function(button) return WithTrackerAppearance(MakeOverlay,button,true) end,
         style=function(record) return WithTrackerAppearance(Style,record) end,
         paint=function(record,fill,deficit,visibility,group,direct)
-            if direct and WithTrackerAppearance(PaintDirect,record,fill,deficit,visibility,group) then return true end
+            if direct then return WithTrackerAppearance(PaintDirect,record,fill,deficit,visibility,group) end
             return WithTrackerAppearance(Paint,record,fill,deficit,visibility)
         end,
         clear=Clear,clearReady=ClearReady,
@@ -2129,7 +2130,7 @@ if Options then Options.Configure({
     style=SetStyle, progress=SetProgress, resetStyle=ResetAppearance, color=ResolveColor,
     presets=PRESETS, colors=COLORS, custom=function() return OpenCustomColorPicker(ApplySettings) end,
     filters=AbilityFilterEntries, excluded=IsExcluded, diagnostic=OpenDiagnostics,
-    status=ProgressSummary, profile=SetProfiling, profiling=function() return performanceSample.enabled end,
+    status=ProgressSummary, issues=IndicatorIssues, profile=SetProfiling, profiling=function() return performanceSample.enabled end,
     command=function(text) SlashCmdList.ROGUEENERGYSWEEP(text) end,
     previewMake=function(parent)
         local result={}

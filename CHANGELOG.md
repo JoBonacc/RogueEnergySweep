@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.28.0
+- Strict rendering: selected ready effects, indicator styles, countdown progress, tint effects, colors and HUD layouts no longer silently substitute different visuals. Unavailable features are suppressed and diagnosed. One-shot effects require a public energy transition, not general spell usability.
+- Cooldown filtering fails closed and uses the native duration curve. Live indicators require a verified maximum energy. Numeric cast counts remain selectable but are hidden with protected energy; native pip styles remain available.
+- Add contextual availability information and retain legacy settings during live validation. Planning math and templates are unchanged.
+
 ## v0.27.2
 - Fix continuous slider dragging in unified settings: keep the active native control alive while a delayed game event requests a settings refresh, then rebuild after release. Avoid redundant action-button scans and planning preallocation on scalar slider changes. Preserve live setting and preview updates.
 

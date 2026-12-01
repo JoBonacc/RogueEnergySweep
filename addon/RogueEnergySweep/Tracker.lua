@@ -79,9 +79,6 @@ local function SetRange(bar,fill,group,direct)
         if direct then bar:SetMinMaxValues(group.start,1) else bar:SetMinMaxValues(0,1) end
         bar:SetValue(fill)
     end)
-    if not ok and direct then
-        ok=pcall(function() bar:SetMinMaxValues(0,1); bar:SetValue(fill) end)
-    end
     if ok then bar:Show() else bar:Hide() end
     return ok
 end
@@ -496,7 +493,11 @@ local function UpdateArsenal(demo)
         local ok,v=pcall(UnitPower,"player",Enum and Enum.PowerType and Enum.PowerType.Energy or 3)
         if ok then raw=api.safe(v) end
     end
-    local countStyle=cfg.arsenalStyle=="count" and raw~=nil
+    if cfg.arsenalStyle=="count" and raw==nil then
+        for _,row in ipairs(arsenalRows) do row.count:Hide(); for _,pip in ipairs(row.pips) do pip.frame:Hide() end end
+        source="numeric cast counts unavailable (protected energy)"; return
+    end
+    local countStyle=cfg.arsenalStyle=="count"
     local samples={}
     local function Sample(curve,key)
         if not curve then return nil,false end
@@ -534,7 +535,6 @@ local function UpdateArsenal(demo)
         end
     end
     if countStyle then source="public arsenal counts"
-    elseif cfg.arsenalStyle=="count" then source=available and "protected counts: native pip fallback" or "arsenal unavailable"
     else source=available and (raw~=nil and "public arsenal pips" or "native arsenal pips") or "arsenal partial/unavailable" end
 end
 local function Layout(entries)
@@ -624,7 +624,7 @@ local function Layout(entries)
             local shade=1-slot*.12
             row.bar:SetSize(70,5); row.bar:SetPoint("LEFT",row.icon,"RIGHT",5,-15); row.bar:SetStatusBarColor(r,g,b,cfg.opacity); row.track:SetAllPoints(row.bar)
             if row.ring then row.ring:SetAllPoints(row.ringTrack); row.ring:SetStatusBarColor(r*shade,g*shade,b*shade,cfg.opacity)
-            else row.track:Show() end
+            end
             row.name:SetPoint("LEFT",row.icon,"RIGHT",5,5); row.costLabel:SetPoint("LEFT",row.icon,"RIGHT",5,-8)
         else
             row.frame:SetSize(size,size)
@@ -683,7 +683,7 @@ function T.Begin(demo)
     if not cfg or not cfg.enabled or not root or not layoutOK or (#rows==0 and cfg.layout~="dial" and not breakpointLayouts[cfg.layout] and not (cfg.layout=="arsenal" and #arsenalRows>0)) then T.Hide(); return false end
     active=true; root:Show(); return true
 end
-function T.Group(cost,group,fill,deficit,visibility,ready,valid,direct,combo,comboEnabled,cooldowns,cooldownEnabled,demo)
+function T.Group(cost,group,fill,deficit,visibility,ready,valid,direct,combo,comboEnabled,cooldowns,cooldownEnabled,demo,countdownUnavailable)
     if not byCost[cost] then return end
     for _,row in ipairs(byCost[cost]) do
         local ok,err=pcall(function()
@@ -701,18 +701,22 @@ function T.Group(cost,group,fill,deficit,visibility,ready,valid,direct,combo,com
             local comboOK=pcall(row.combo.SetAlpha,row.combo,c)
             if not comboOK then row.combo:SetAlpha(0) end
             local cdOK=pcall(row.cooldown.SetAlpha,row.cooldown,cd)
-            if not cdOK then row.cooldown:SetAlpha(1) end
+            if not cdOK then row.cooldown:SetAlpha(0) end
             if cfg.hideReady and cfg.layout~="dial" then row.frame:SetAlpha(visibility) else row.frame:SetAlpha(1) end
             row.frame:Show()
-            if cfg.layout=="bars" then SetRange(row.bar,fill,group,direct)
+            if cfg.layout~="dial" and countdownUnavailable then error("Countdown snapshot unavailable") end
+            if cfg.layout=="bars" then
+                if not SetRange(row.bar,fill,group,direct) then error("HUD bar range unavailable") end
             elseif cfg.layout=="rings" then
-                if row.ring and SetRange(row.ring,fill,group,direct) then row.bar:Hide(); row.track:Hide()
-                else row.track:Show(); SetRange(row.bar,fill,group,direct) end
+                row.bar:Hide(); row.track:Hide()
+                if not SetRange(row.ring,fill,group,direct) then error("HUD ring unavailable") end
             elseif cfg.layout=="dial" then
                 if api.secret(ready) or api.safe(ready)~=nil then
                     if not pcall(row.bright.SetAlpha,row.bright,ready) then row.bright:SetAlpha(0) end
                 else row.bright:SetAlpha(0) end
-            else api.paint(row.overlay,fill,deficit,visibility,group,direct) end
+            else
+                if api.paint(row.overlay,fill,deficit,visibility,group,direct)==false then error(row.overlay.renderError or "HUD indicator unavailable") end
+            end
             api.ready(row.overlay,ready,not demo and not cfg.hideReady and comboOK and cdOK and api.safe(c)~=0 and api.safe(cd)~=0)
         end)
         if not ok then lastError=tostring(err); ClearRow(row) end
@@ -742,11 +746,7 @@ function T.Finish(demo)
         if valid and dial.native and pcall(dial.fill.SetRadialProgressBarPercent,dial.fill,value) then
             dial.fill:Show(); dial.backup:Hide(); source="native radial"
         else
-            local full,good
-            if demo then full,good=.5,true else full,good=api.evaluate(dial.fullCurve) end
-            if not good and raw then full,good=math.max(0,math.min(1,raw/maximum)),true end
-            dial.fill:Hide()
-            if good then SetRange(dial.backup,full,{},false); source="linear fallback" else dial.backup:Hide(); source="unavailable" end
+            dial.fill:Hide(); dial.backup:Hide(); source="radial energy display unavailable"
         end
     end)
     if not ok then lastError=tostring(err); source="unavailable"; dial.fill:Hide(); dial.backup:Hide() end

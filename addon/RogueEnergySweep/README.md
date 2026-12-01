@@ -20,6 +20,9 @@ Open Help & troubleshooting from Overview for diagnostics, API recording, profil
 
 ## Limits
 
+Selected visuals are never silently replaced. One-shot effects and numerical cast counts require readable energy; protected energy normally prevents them from functioning live, even if simulated previews work. Use persistent native ready effects and pip-based counts instead. Missing native artwork, geometry or countdown support suppresses the affected visual and is reported in settings/diagnostics. Cooldown filtering fails closed.
+
+
 The addon uses native curves and display widgets to handle protected values. Numeric energy, cooldown timing and in-combat regeneration may be restricted. Follow-up cooldowns use native gates, not reconstructed timers. Repeat and cast-count predictions use an assumed regeneration budget; temporary discounts and energy-generating transactions are not fully modeled. Third-party action bars are best effort. Unknown spell-rank families and inactive abilities may not be automatically discovered. Live-client testing is distinct from mocked regression tests.
 
 Install updates from [GitHub Releases](https://github.com/JoBonacc/RogueEnergySweep/releases) or WowUp. WoW addons cannot query GitHub themselves.

@@ -83,7 +83,10 @@ assert(rec.countdownRadial.lo==0 and rawequal(rec.countdownRadial.hi,secret) and
 assert(paint(rec,.5,.5,1) and not rec.countdownRadial.shown and rec.radial.shown)
 env2.DB.mode="bar"; rec.bar.reject=true
 assert(not paintDirect(rec,secret,secret,secret,snapshot)); assert(rec.renderError:find("rejected protected range",1,true))
+assert(not rec.bar.shown and rec.mode==nil)
 assert(paint(rec,.4,.6,1) and rec.bar.lo==0 and rec.bar.value==.4)
+env2.DB.mode="radial"; rec.native=false; assert(not paint(rec,.4,.6,1) and not rec.bar.shown and not rec.radial.shown); rec.native=true
+env2.DB.mode="rising"; local oldLine=rec.line; rec.line=nil; assert(not paint(rec,.4,.6,1) and not rec.bar.shown and not rec.rising.shown); rec.line=oldLine
 print("PASS: direct native ranges, public range restoration, radial selection and rejected range fallback")
 
 -- Perimeter uses four clipped copies of the full range; check public geometry
@@ -245,9 +248,9 @@ print("PASS: options row separation and heading-aligned dividers")
 local filterEnv=setmetatable({DB={excludedSpells={}},issecretvalue=env.issecretvalue},{__index=_G})
 local filterCode=section("local function IsSecret","local MODES")..section("local cooldownCurve","local function Clear(")
 local cdAlpha,cdGate,excluded=assert(load(filterCode.."\nreturn CooldownAlpha,ApplyCooldownGate,IsExcluded","filter mocks","t",filterEnv))()
-assert(cdAlpha(123)==1)
+assert(cdAlpha(123)==0)
 local remaining=0
-filterEnv.C_Spell={GetSpellCooldownDuration=function(id,ignore) assert(id==123 and ignore==true); return {GetRemainingDuration=function() return remaining end,EvaluateRemainingDuration=function(_,curve) assert(curve); return secret end} end}
+filterEnv.C_Spell={GetSpellCooldownDuration=function(id,ignore) assert(id==123 and ignore==true); return {GetRemainingDuration=function() return remaining end,EvaluateRemainingDuration=function(_,curve) assert(curve); if rawequal(remaining,secret) then return secret end; return remaining==0 and 1 or 0 end} end}
 filterEnv.C_CurveUtil={CreateCurve=function() return {AddPoint=function() end} end}
 assert(cdAlpha(123)==1)
 remaining=12; assert(cdAlpha(123)==0)
@@ -255,13 +258,13 @@ remaining=secret; local alpha,source=cdAlpha(123); assert(rawequal(alpha,secret)
 local r={spellID=123,cooldownGate={SetAlpha=function(self,v) self.alpha=v end}}
 assert(cdGate(r,alpha) and rawequal(r.cooldownGate.alpha,secret))
 r.cooldownGate.SetAlpha=function(self,v) if rawequal(v,secret) then error("rejected") end; self.alpha=v end
-assert(not cdGate(r,secret) and r.cooldownGate.alpha==1)
+assert(not cdGate(r,secret) and r.cooldownGate.alpha==0)
 filterEnv.C_Spell.GetSpellCooldownDuration=function() error("restricted") end
-assert(cdAlpha(123)==1)
+assert(cdAlpha(123)==0)
 assert(not excluded(r)); filterEnv.DB.excludedSpells[123]=true; assert(excluded(r))
 assert(src:find('not demo and IsExcluded(record)',1,true))
 assert(src:find('DB.hideCooldowns and not demo',1,true))
-print("PASS: cooldown GCD exclusion, native secret alpha, fail-open and ability exclusions")
+print("PASS: cooldown GCD exclusion, native secret alpha, fail-closed and ability exclusions")
 
 local entriesEnv=setmetatable({records={{cost=35,spellID=123},{cost=35,spellID=123},{cost=0,spellID=999},{cost=25,spellID=234}},DB={excludedSpells={[123]=true,[345]=true}},C_Spell={GetSpellInfo=function(id) return {name="Ability "..id,iconID=id+1000} end}}, {__index=_G})
 local entryCode=section("local function IsSecret","local MODES")..section("local function AbilityFilterEntries","local function OpenAbilityFilters")
@@ -346,8 +349,8 @@ fillEnv.DB.tint=true; fillEnv.DB.fillEffect="solid"; styleFill(fillRecord,.2,1,.
 assert(not gradient.shown and fillRecord.riseTint.alpha==.2 and fillRecord.fillEffectActual=="solid")
 fillEnv.DB.fillEffect="gradient"; gradient.SetGradient=function() error("unsupported") end
 styleFill(fillRecord,.2,1,.3)
-assert(not gradient.shown and fillRecord.riseTint.alpha==.2 and fillRecord.fillEffectActual=="solid")
-fillRecord.riseGradient=nil; styleFill(fillRecord,.2,1,.3); assert(fillRecord.riseTint.alpha==.2)
+assert(not gradient.shown and fillRecord.riseTint.alpha==0 and fillRecord.fillEffectActual=="unavailable")
+fillRecord.riseGradient=nil; styleFill(fillRecord,.2,1,.3); assert(fillRecord.riseTint.alpha==0 and fillRecord.fillError)
 assert(prefs.fillEffect=="solid")
 prefs.fillEffect="luminous"; saveStyle(); assert(styleMode("rising") and prefs.fillEffect=="solid")
 assert(styleMode("bar") and prefs.fillEffect=="luminous")
@@ -355,7 +358,7 @@ resetStyle(); assert(prefs.fillEffect=="solid")
 assert(layout.fillEffect-(layout.tint-8+layout.sliderOffset+layout.sliderHeight)>=6)
 assert(layout.progress-(layout.fillEffect+layout.buttonHeight)>=10)
 assert(src:find('gradient:SetAllPoints(nativeFill)',1,true))
-print("PASS: rising gradient endpoints, additive blend, direction, solid fallback, appearance persistence and spacing")
+print("PASS: rising gradient endpoints, additive blend, direction, unavailable tint suppression, appearance persistence and spacing")
 
 -- Readiness has its own native curve; it never needs 1-secret arithmetic.
 env.C_CurveUtil={CreateCurve=function() return {points={},AddPoint=function(self,x,y) self.points[#self.points+1]={x,y} end} end}
@@ -369,14 +372,14 @@ local ready,source=signal(rr,1); assert(ready==true and source=="public energy")
 assert(not transition(rr,ready,source)) -- no flash on first sample
 assert(not transition(rr,false,source)); assert(transition(rr,true,source)); assert(not transition(rr,true,source))
 assert(not transition(rr,nil,"protected threshold")); assert(not transition(rr,true,source))
-assert(choice("burst",nil,true)=="pulse" and choice("burst",nil,false)=="none")
+assert(choice("burst",nil,true)=="none" and choice("burst",nil,false)=="none")
 assert(choice("flash",false,true)=="flash" and choice("proc",nil,false)=="proc")
 readyEnv.C_Spell={IsSpellUsable=function(id) assert(id==1752); return false,true end}
-ready,source=signal(rr,secret); assert(ready==false and source=="public power usability")
+ready,source=signal(rr,secret); assert(ready==nil and source:find("unavailable",1,true))
 assert(not transition(rr,ready,source))
 readyEnv.C_Spell.IsSpellUsable=function() return true,false end
-ready,source=signal(rr,secret); assert(ready==true and transition(rr,ready,source))
-rr.finisher=true; ready,source=signal(rr,secret); assert(ready==nil and source=="protected threshold")
+ready,source=signal(rr,secret); assert(ready==nil and not transition(rr,ready,source))
+rr.finisher=true; ready,source=signal(rr,secret); assert(ready==nil and source:find("unavailable",1,true))
 rr.finisher=false; readyEnv.C_Spell.IsSpellUsable=function() return secret,secret end
 ready,source=signal(rr,secret); assert(ready==nil)
 assert(src:find('pcall(record.readyGate.SetAlpha,record.readyGate,alpha)',1,true))
@@ -429,7 +432,7 @@ updateReady(record,1,true); assert(burst.anim.playCount==1)
 updateReady(record,0,true); updateReady(record,1,true); assert(burst.anim.playCount==2)
 updateReady(record,1,false); assert(not record.readyVisual and record.readyPrevious==nil and record.readyGate.alpha==0)
 visualEnv.DB.readyEffect="flash"; updateReady(record,secret,true)
-assert(record.readyVisual.effect=="pulse" and record.readyVisual.anim.looping=="BOUNCE" and rawequal(record.readyGate.alpha,secret))
+assert(not record.readyVisual and record.readyActual=="unavailable")
 visualEnv.DB.readyFallback=false; updateReady(record,secret,true); assert(not record.readyVisual)
 visualEnv.DB.readyEffect="proc"; updateReady(record,secret,true)
 assert(record.readyVisual.effect=="proc" and record.readyVisual.anim.looping=="REPEAT")
@@ -441,9 +444,10 @@ visualEnv.DB.readyEffect="none"; updateReady(record,1,true); assert(not record.r
 visualEnv.DB.readyEffect="burst"; visualEnv.C_Texture.GetAtlasInfo=function() return nil end
 local missing={frame=nativeWidget(),comboGate=nativeWidget(),spellID=1752}
 updateReady(missing,0,true); updateReady(missing,1,true)
-assert(missing.readyVisual.effect=="softflash" and missing.readyActual=="softflash" and missing.readyReason:find("artwork fallback",1,true))
+assert(not missing.readyVisual and missing.readyActual=="unavailable" and missing.readyReason:find("artwork unavailable",1,true))
+visualEnv.DB.readyEffect="halo"; updateReady(missing,secret,true); assert(not missing.readyVisual and missing.readyActual=="unavailable")
 clearReady(missing); assert(not missing.readyVisual)
-print("PASS: actual ready lifecycle, one-shot non-repetition, native flipbooks, protected alpha, filter cleanup and missing-art fallback")
+print("PASS: actual ready lifecycle, one-shot non-repetition, native flipbooks, protected alpha, filter cleanup and missing-art suppression")
 
 -- Standalone tracker consumes the same groups and retains conservative public geometry.
 env.C_CurveUtil={CreateCurve=function() return {points={},AddPoint=function(self,x,y) self.points[#self.points+1]={x,y} end} end}
@@ -623,7 +627,7 @@ for _,style in ipairs({"circle","diamond","charge","count"}) do
         tracker.Finish(false)
         local result=tracker.Status()
         assert(result:find("3 abilities",1,true) and result:find("last error none",1,true),result)
-        assert(result:find(style=="count" and "native pip fallback" or "native arsenal pips",1,true),result)
+        assert(result:find(style=="count" and "numeric cast counts unavailable" or "native arsenal pips",1,true),result)
     end
 end
 trackerEnv.UnitPower=function() return 100 end

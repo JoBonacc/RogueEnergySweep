@@ -286,6 +286,10 @@ local function Bars()
     Preview()
     Dropdown("Indicator style",indicatorStyles,d.mode,api.style)
     Dropdown("Ready effect",readyEffects,d.readyEffect,function(v) d.readyEffect=v end,"Optional feedback when energy is sufficient.")
+    if d.readyEffect=="burst" or d.readyEffect=="flash" or d.readyEffect=="softflash" then
+        Paragraph("One-shot effects require readable energy transitions; Forever normally protects energy. The preview is simulated.")
+    end
+    if api.issues then local issue=api.issues(); if issue~="" then Paragraph(issue,GOLD) end end
     Text("Color",0,y,W,GOLD); y=y+20
     Colors(d.color,api.presets,api.colors,function(v) d.color=v end,true)
     Slider("Opacity",math.floor(d.opacity*100+.5),15,100,5,function(v) d.opacity=v/100 end,"%")
@@ -306,7 +310,6 @@ local function Bars()
         if d.readyEffect~="none" then
             Slider("Ready effect intensity",math.floor(d.readyOpacity*100+.5),15,100,5,function(v) d.readyOpacity=v/100 end,"%")
             Check("Match ready effect to indicator color",d.readyMatchColor,function(v) d.readyMatchColor=v end)
-            Check("Use pulse if one-shot timing is unavailable",d.readyFallback,function(v) d.readyFallback=v end)
         end
         Slider("Preview energy",math.floor(energy+.5),0,100,1,function(v) energy=v; previewPaused=true end,nil,true)
         if d.progress=="countdown" then Slider("Preview post-spend energy",start,0,100,1,function(v) start=v; previewPaused=true end,nil,true) end
@@ -365,7 +368,9 @@ local function HUD()
     Mini(t.layout,8,y); Text(family[3],85,y+9,W-85,MUTED); y=y+48
     if family[1]=="arsenal" then
         Dropdown("Cast-count style",{{"circle","Circles"},{"diamond","Diamonds"},{"charge","Charges"},{"count","Counts"}},t.arsenalStyle,function(v) t.arsenalStyle=v end)
+        if t.arsenalStyle=="count" then Paragraph("Numeric counts require readable energy. They are hidden when energy is protected; choose a pip style for native protected rendering.",GOLD) end
     end
+    if ns.Tracker.Status then local state=ns.Tracker.Status(); if state:find("unavailable",1,true) or not state:find("last error none",1,true) then Paragraph(state,GOLD) end end
     Button(t.locked and "Move HUD" or "Lock HUD",0,y,245,function() Commit(function() t.locked=not t.locked end,true) end)
     Button("Reset position",W-245,y,245,function() Commit(ns.Tracker.ResetPosition,true) end); y=y+32
     if not t.locked then
