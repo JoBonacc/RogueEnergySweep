@@ -1,5 +1,8 @@
 # Changelog
 
+## v0.29.1
+- Harden controller page transitions: retain old binding identity until the atomic refresh, suppress stale overlays in the interim, and diagnose hook/mask failures without disrupting the scan.
+
 ## v0.29.0
 - Add native Forever controller action-bar discovery using Blizzard's pageable bar objects and absolute gamepad storage IDs. Track page, modifier, size and shape changes with secure post-hooks and preallocate overlays for all four groups before combat. Reuse existing energy, ready and planning renderers; mask radial and rising fills to native square/circle icon shape. No controller bindings are changed.
 - Native controller status is included in diagnostics. Direct spell slots only; no ConsolePort, custom targeting, pet, stance or flyout integration. Rectangular perimeter/bar and border effects keep their selected geometry. Live controller testing is required.
