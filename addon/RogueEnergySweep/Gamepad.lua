@@ -32,6 +32,9 @@ function G.Spell(button)
     end
     -- Targeting/utility actions, flyouts and macros are not direct spell slots.
 end
+local function HookScript(object,script,callback)
+    if type(object.HookScript)~="function" or not pcall(object.HookScript,object,script,callback) then hookErrors=hookErrors+1 end
+end
 local function Hook(object,method,callback)
     if type(hooksecurefunc)~="function" or type(object[method])~="function" then hookErrors=hookErrors+1; return end
     if not pcall(hooksecurefunc,object,method,callback) then hookErrors=hookErrors+1 end
@@ -42,10 +45,8 @@ function G.Collect(add)
     if not root then return end
     if not rootHooked[root] then
         rootHooked[root]=true
-        if root.HookScript then
-            root:HookScript("OnShow",function() api.scan() end)
-            root:HookScript("OnHide",function() Notify() end)
-        else hookErrors=hookErrors+1 end
+        HookScript(root,"OnShow",function() api.scan() end)
+        HookScript(root,"OnHide",function() Notify() end)
         local page=root.PageUnit
         if page then
             Hook(page,"OnPageChange",function() Notify() end)
@@ -70,8 +71,7 @@ function G.Collect(add)
                         Hook(button,"UpdateWithStorageId",function(self) Notify(self) end)
                         Hook(button,"SetShapeToCircle",function() Notify() end)
                         Hook(button,"SetShapeToSquare",function() Notify() end)
-                        if button.HookScript then button:HookScript("OnSizeChanged",function() Notify() end)
-                        else hookErrors=hookErrors+1 end
+                        HookScript(button,"OnSizeChanged",function() Notify() end)
                     end
                 end
             end
@@ -91,9 +91,9 @@ function G.Prepare(record)
         mask:SetAllPoints(record.frame)
         mask:SetAtlas("SquareMask",false)
         record.gamepadMask=mask
-        for _,texture in ipairs({record.radial,record.riseTint:GetStatusBarTexture(),record.rising:GetStatusBarTexture()}) do
-            if not G.MaskTexture(record,texture) then error("Mask rejected") end
-        end
+        if not G.MaskTexture(record,record.radial)
+            or not G.MaskTexture(record,record.riseTint:GetStatusBarTexture())
+            or not G.MaskTexture(record,record.rising:GetStatusBarTexture()) then error("Mask rejected") end
         if record.riseGradient then G.MaskTexture(record,record.riseGradient) end
         if record.line then G.MaskTexture(record,record.line) end
     end)

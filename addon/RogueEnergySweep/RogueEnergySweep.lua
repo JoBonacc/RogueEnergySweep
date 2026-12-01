@@ -905,7 +905,10 @@ local BUTTON_PREFIXES = {
 local function RefreshBindings()
     bindingPending = false
     wipe(records)
-    for _, record in pairs(overlays) do record.spellID, record.cost, record.finisher, record.category = nil, nil, nil, nil end
+    for _, record in pairs(overlays) do
+        record.spellID, record.cost, record.finisher, record.category = nil, nil, nil, nil
+        record.gamepadPending=nil
+    end
     RefreshMaxEnergy()
     if ns.SpellFamilies and not InCombatLockdown() then ns.SpellFamilies.Migrate(DB) end
     local costs = {}
@@ -1227,7 +1230,9 @@ local function UpdateCore()
             local comboOK=ApplyComboGate(record,comboAlpha,gateEnabled)
             if not comboOK then lastComboSource="native gate rejected" end
             local excluded=not demo and IsExcluded(record)
-            if excluded then
+            if record.gamepadPending then
+                if Chains then Chains.Clear(record) end; Clear(record); ClearReady(record); record.progressState="binding pending"
+            elseif excluded then
                 if Chains then Chains.Clear(record) end; Clear(record); ClearReady(record); record.progressState="excluded"
             elseif valid then
                 local alpha=1
@@ -1331,7 +1336,7 @@ if ns.Gamepad then ns.Gamepad.Configure({
             -- Invalidate the old overlay immediately; the coalesced refresh
             -- will resolve the new absolute gamepad action slot.
             local r=overlays[button]; Clear(r); ClearReady(r); if Chains then Chains.Clear(r) end
-            r.spellID=nil; r.cost=nil
+            r.gamepadPending=true -- retain old identity until groups are rebuilt atomically
         end
         RequestBindings()
     end,
