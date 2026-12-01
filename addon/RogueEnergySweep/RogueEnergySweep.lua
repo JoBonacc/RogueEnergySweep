@@ -1,4 +1,4 @@
--- Rogue Energy Sweep 0.28.0 (WoW Forever)
+-- Rogue Energy Sweep 0.29.0 (WoW Forever)
 -- Action discovery and energy curve approach adapted from Rogue Energy Need 0.2.1
 -- by Vryllak / Rogue Energy Need contributors (MIT; see LICENSE).
 local ADDON_NAME, ns = ...
@@ -625,6 +625,9 @@ local function MakeOverlay(button, preview)
     edges[4]:SetPoint("TOPLEFT",frame,"TOPLEFT",0,0); edges[4]:SetPoint("BOTTOMLEFT",frame,"BOTTOMLEFT",0,0)
     local record = {button=button,frame=frame,comboGate=gate,cooldownGate=cooldownGate,radial=radial,bar=bar,native=native,track=track,rising=rising,riseTint=tint,riseGradient=riseGradient,line=line,edges=edges}
     if not preview then overlays[button]=record end
+    if not preview and ns.Gamepad and ns.Gamepad.IsButton(button) then
+        record.gamepad=true; ns.Gamepad.Prepare(record)
+    end
     Style(record); Clear(record)
     return record
 end
@@ -859,9 +862,14 @@ local function RebuildGroups()
 end
 
 local function RegisterButton(button, costs)
-    local slot = GetButtonSlot(button)
-    if not slot then return end
-    local spellID = GetSpellFromSlot(slot)
+    local gamepad=ns.Gamepad and ns.Gamepad.IsButton(button)
+    local spellID
+    if gamepad then spellID=ns.Gamepad.Spell(button)
+    else
+        local slot=GetButtonSlot(button)
+        if not slot then return end
+        spellID=GetSpellFromSlot(slot)
+    end
     if not spellID then return end
     local entry = costs[spellID]
     if not entry then
@@ -875,6 +883,7 @@ local function RegisterButton(button, costs)
         if InCombatLockdown() then rescanPending = true; return end
         record = MakeOverlay(button)
     end
+    if gamepad then ns.Gamepad.RefreshShape(record) end
     record.spellID, record.cost, record.finisher = spellID, entry.cost, entry.finisher
     record.category=SpellCategory(spellID,entry.finisher)
     records[#records+1] = record
@@ -922,6 +931,13 @@ local function ScanButtons()
     for bar=1,15 do
         for n=1,12 do Add(_G["ElvUI_Bar" .. bar .. "Button" .. n]) end
     end
+    if ns.Gamepad then
+        ns.Gamepad.Collect(function(button)
+            Add(button)
+            -- Reserve all modifier groups before combat, including empty/hidden slots.
+            if not overlays[button] then MakeOverlay(button) end
+        end)
+    end
     -- Main buttons are pre-created so stealth/page swaps can be shown in combat.
     for n=1,12 do
         local button = _G["ActionButton" .. n]
@@ -968,6 +984,7 @@ local function Paint(record, fill, deficit, visibility)
     local mode = DB.mode == "auto" and "radial" or DB.mode
     -- Only native widgets consume secret values; never inspect their results.
     local function Apply(selected)
+        if record.gamepad then local why=ns.Gamepad.ShapeError(record,selected); if why then error(why) end end
         if record.directionErrors and record.directionErrors[selected] then error(record.directionErrors[selected]) end
         if record.mode ~= selected or record.directRange or record.directActive then Clear(record) end
         record.directActive = false
@@ -1020,6 +1037,7 @@ local function PrepareCountdownRadial(record)
     bar:SetAllPoints(record.frame)
     bar:SetRenderMode(Enum and Enum.StatusBarRenderMode and Enum.StatusBarRenderMode.Radial or 1)
     local texture=bar:GetStatusBarTexture()
+    if record.gamepad and not ns.Gamepad.MaskTexture(record,texture) then bar:Hide(); error("Controller countdown mask unavailable") end
     -- Match the direction and default geometry of the working radial texture.
     if texture.SetRadialProgressBarReverse then texture:SetRadialProgressBarReverse(DB.reverse~=true) end
     record.countdownRadial=bar; record.radialDirection=DB.reverse==true
@@ -1074,6 +1092,7 @@ end
 local function PaintDirect(record,fill,deficit,visibility,group)
     local mode=DB.mode=="auto" and "radial" or DB.mode
     local ok,err=pcall(function()
+        if record.gamepad then local why=ns.Gamepad.ShapeError(record,mode); if why then error(why) end end
         if record.directionErrors and record.directionErrors[mode] then error(record.directionErrors[mode]) end
         if record.mode~=mode or not record.directActive then Clear(record) end
         record.directActive=true
@@ -1305,6 +1324,19 @@ local function RequestScan()
     C_Timer.After(0.10, function() rescanScheduled = false; ScanButtons(); Update() end)
 end
 
+if ns.Gamepad then ns.Gamepad.Configure({
+    safe=SafeNumber,secret=IsSecret,scan=RequestScan,
+    changed=function(button)
+        if button and overlays[button] then
+            -- Invalidate the old overlay immediately; the coalesced refresh
+            -- will resolve the new absolute gamepad action slot.
+            local r=overlays[button]; Clear(r); ClearReady(r); if Chains then Chains.Clear(r) end
+            r.spellID=nil; r.cost=nil
+        end
+        RequestBindings()
+    end,
+}) end
+
 -- Compatibility diagnostics: GetBuildInfo returns the interface number as its fourth result.
 -- An interface mismatch warrants testing, not automatic disabling.
 local SUPPORTED_INTERFACE = 16001
@@ -1387,10 +1419,11 @@ local function Status()
             if record.mode == "perimeter" then perimeter = perimeter + 1 end
         end
     end
-    Say(string.format("v0.28.0 | %d energy buttons | %d radial-capable | %d radial / %d bar active", count, native, radial, bar))
+    Say(string.format("v0.29.0 | %d energy buttons | %d radial-capable | %d radial / %d bar active", count, native, radial, bar))
     Say(string.format("%d rising / %d perimeter active",rising,perimeter))
     Say("source: " .. lastSource .. " | max energy used: " .. (maxEnergyVerified and tostring(lastMaxEnergy) or "unavailable") .. " | mode: " .. DB.mode .. " | progress: " .. DB.progress)
     Say("actual progress: "..ProgressSummary())
+    if ns.Gamepad then Say("Native controller bars: "..ns.Gamepad.Status()) end
     Say("ready effect: "..DB.readyEffect.." (see diagnostics for availability)")
     local finishers=0
     for _,record in ipairs(records) do if record.finisher and record.cost and record.cost>0 then finishers=finishers+1 end end
@@ -1453,10 +1486,11 @@ local function DiagnosticReport()
         for _,record in ipairs(records) do if record.cost and record.cost>0 and record.fillEffectActual~=DB.fillEffect then fillFallback=fillFallback+1 end end
     end
     local lines={
-        "Rogue Energy Sweep v0.28.0 diagnostic report",
+        "Rogue Energy Sweep v0.29.0 diagnostic report",
         "Client build: "..tostring(ClientBuild() or "unknown").." | interface: "..tostring(interface or "unknown").." ("..state..")",
         "Reviewed baseline: "..KNOWN_BUILD.." | complete live checklist: "..tostring(LAST_TESTED_BUILD or "not recorded"),
         "Bar addons detected: "..(#providers>0 and table.concat(providers,", ") or "none of the three known providers"),
+        "Native controller bars: "..(ns.Gamepad and ns.Gamepad.Status() or "module unavailable"),
         "Tracked energy buttons: "..count.." | finishers: "..finishers.." | filtered buttons: "..excluded,
         "Categories: builders="..tostring(DB.showCategories.builder).." finishers="..tostring(DB.showCategories.finisher).." other="..tostring(DB.showCategories.other),
         "Enabled: "..tostring(DB.enabled).." | combat only: "..tostring(DB.combatOnly),
@@ -2174,7 +2208,7 @@ events:SetScript("OnEvent", function(_, event, ...)
     if event == "ADDON_LOADED" then
         local name = ...
         if name == ADDON_NAME then InitDB(); local ok,err=pcall(function() if Options then Options.Register() else CreateOptions() end end); if not ok then ErrorNote(err); Say("Options initialization failed; use /resweep options or /resweep legacy.") end
-        elseif DB and (name == "Bartender4" or name == "Dominos" or name == "ElvUI") then RequestScan() end
+        elseif DB and (name == "Bartender4" or name == "Dominos" or name == "ElvUI" or name=="Blizzard_GamepadActionBars") then RequestScan() end
         return
     end
     if not DB then return end

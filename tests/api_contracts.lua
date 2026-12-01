@@ -1051,3 +1051,57 @@ end)()
     e.C_Spell.GetSpellCooldownDuration=function() return nil end; assert(not D.ApplyWindow(1766,c,target))
     print("PASS: native cooldown diagnostic forwards protected result without reading it")
 end)()
+
+-- Native controller provider: real module under mocked Blizzard page objects.
+;(function()
+    local n={}; local hooks={}; local scans,changes=0,0
+    local active=true
+    local function button(id)
+        local b={id=id,activeButtonShape="Square",scripts={}}
+        function b:GetID() return self.id end
+        function b:UpdateWithStorageId(v) self.id=v end
+        function b:SetShapeToCircle() self.activeButtonShape="Circle" end
+        function b:SetShapeToSquare() self.activeButtonShape="Square" end
+        function b:HookScript(k,fn) self.scripts[k]=fn end
+        return b
+    end
+    local a,b,c,d=button(501),button(502),button(0),button(504)
+    local page={bars={{actionButtons={a}},{actionButtons={b}},{actionButtons={c}},{actionButtons={d}}}}
+    function page:GetPageableActionBarsInIndexOrder() return self.bars end
+    function page:OnPageChange() end
+    function page:SetActiveActionBar() end
+    local main={PageUnit=page,scripts={}}
+    function main:IsShown() return active end
+    function main:HookScript(k,fn) self.scripts[k]=fn end
+    local ge=setmetatable({GamepadMainActionBarFrame=main,
+        GetActionInfo=function(id) if id==504 then return "macro",12 end; return "spell",id+100 end,
+        hooksecurefunc=function(obj,key,fn)
+            local original=obj[key]
+            obj[key]=function(...) original(...); fn(...) end
+            hooks[#hooks+1]={obj,key}
+        end},{__index=_G})
+    assert(loadfile("addon/RogueEnergySweep/Gamepad.lua","t",ge))("RogueEnergySweep",n)
+    local g=n.Gamepad
+    local lastChanged
+    g.Configure({safe=function(v) if type(v)=="number" then return v end end,secret=env.issecretvalue,scan=function() scans=scans+1 end,changed=function(v) changes=changes+1; lastChanged=v end})
+    local discovered={}
+    g.Collect(function(v) discovered[#discovered+1]=v end)
+    assert(#discovered==4 and g.IsButton(a) and g.Spell(a)==601 and g.Spell(b)==602 and g.Spell(c)==nil and g.Spell(d)==nil)
+    assert(g.Status():find("4 native buttons",1,true))
+    local count=#hooks; g.Collect(function() end); assert(#hooks==count)
+    a:UpdateWithStorageId(515); assert(lastChanged==a and g.Spell(a)==615)
+    page:OnPageChange(); page:SetActiveActionBar(); a.scripts.OnSizeChanged()
+    assert(changes==4)
+    local function tex() return {AddMaskTexture=function(self,mask) self.mask=mask end} end
+    local mask={SetAllPoints=function() end,SetAtlas=function(self,atlas) self.atlas=atlas end}
+    local r={button=a,frame={CreateMaskTexture=function() return mask end},radial=tex(),riseTint={GetStatusBarTexture=tex},rising={GetStatusBarTexture=tex},line=tex(),riseGradient=tex()}
+    g.Prepare(r); assert(r.gamepadShape=="Square" and mask.atlas=="SquareMask" and r.radial.mask==mask)
+    a:SetShapeToCircle(); g.RefreshShape(r); assert(mask.atlas=="CircleMask" and not g.ShapeError(r,"radial"))
+    a:SetShapeToSquare(); g.RefreshShape(r); assert(mask.atlas=="SquareMask")
+    active=false; main.scripts.OnHide(); assert(g.Spell(a)==nil)
+    g.Collect(function() error("hidden controller bar discovered") end)
+    active=true; main.scripts.OnShow(); assert(scans==1)
+    a.id=secret; assert(g.Spell(a)==nil)
+    assert(g.Status():find("0 hook errors",1,true))
+    print("PASS: native controller discovery, absolute storage IDs, page/shape/size callbacks, masks, hidden/empty/unsupported slots and deduplication")
+end)()

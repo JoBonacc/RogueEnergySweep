@@ -85,3 +85,7 @@ Build 71139 v0.24.1 recording: cooldown duration and GCD timing become secret in
 
 ## v0.26.0
 User confirmed the v0.25.0 Kick visual diagnostic's 3.5s, 1s, and zero-second native tiles appeared at the expected times in combat; all native calls accepted. Integrated follow-up gates use the same duration-object curve path with independent energy alpha. This is not a claim of numerical cooldown access or verification of every spell. Integration requires live regression testing.
+
+## Native controller bars (v0.29.0)
+
+Reviewed Forever source: `Blizzard_GamepadActionBars/PageUnit.lua` (`GetPageableActionBarsInIndexOrder`, `OnPageChange`, `SetActiveActionBar`), `ActionBar.lua` (`actionButtons`), `ActionBarButton.lua` (`UpdateWithStorageId`, absolute ID with `actionpage=1`, `activeButtonShape` Circle/Square), `ActionBindingUtil.lua` (storage slots for `GetActionInfo`), `ActionBarButton.xml` (`CircleMask`/`SquareMask`). Native-only read-only provider, secure post-hooks, independent masks. Mock tests cover discovery, hidden groups, slot resolution, callbacks and shape transitions; live gameplay, visuals and taint are unverified.

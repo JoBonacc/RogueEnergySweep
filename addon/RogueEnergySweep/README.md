@@ -14,6 +14,10 @@ The Overview gives you three independent features:
 
 Enable or disable the whole addon or combat-only behavior on Overview. All ready effects, layouts and saved settings are retained. Settings for a disabled feature are collapsed. The cast-count HUD can still access shared appearance when action-button planning is off.
 
+## Native controller action bars
+
+Forever's native gamepad bars are detected automatically when enabled. Direct spell slots on all four pageable modifier groups use the same energy and planning settings as keyboard bars. Rising and radial fills follow native square/circle masks; rectangular bars, perimeter and border effects retain their geometry. No input bindings are modified. ConsolePort, macros, flyouts and special targeting/pet/stance buttons are not part of this integration. Enable controller mode outside combat initially to preallocate its overlays. Check `/resweep diagnostics` for native controller discovery and errors.
+
 ## Troubleshooting
 
 Open Help & troubleshooting from Overview for diagnostics, API recording, profiling, rescan, demo and legacy settings. Use `/resweep status` for status and `/resweep api cooldown` for the native Kick window diagnostic. Reports are session-local; review before copying. The legacy fallback remains available with `/resweep legacy`.

@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.29.0
+- Add native Forever controller action-bar discovery using Blizzard's pageable bar objects and absolute gamepad storage IDs. Track page, modifier, size and shape changes with secure post-hooks and preallocate overlays for all four groups before combat. Reuse existing energy, ready and planning renderers; mask radial and rising fills to native square/circle icon shape. No controller bindings are changed.
+- Native controller status is included in diagnostics. Direct spell slots only; no ConsolePort, custom targeting, pet, stance or flyout integration. Rectangular perimeter/bar and border effects keep their selected geometry. Live controller testing is required.
+
 ## v0.28.0
 - Strict rendering: selected ready effects, indicator styles, countdown progress, tint effects, colors and HUD layouts no longer silently substitute different visuals. Unavailable features are suppressed and diagnosed. One-shot effects require a public energy transition, not general spell usability.
 - Cooldown filtering fails closed and uses the native duration curve. Live indicators require a verified maximum energy. Numeric cast counts remain selectable but are hidden with protected energy; native pip styles remain available.
